@@ -6,9 +6,9 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = {
-  title: "UniMQ — Safe Hybrid Doctor Appointments",
+  title: "UniMQ — MQTT Explorer & Real-Time Message Workbench",
   description:
-    "Book online and offline doctor consultations safely: clinical mode-safety locks, transparent INR pricing, doctor-controlled schedules, and unified family health records.",
+    "Connect, subscribe, publish and monitor MQTT brokers in real time with a powerful desktop-grade workbench.",
 };
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
