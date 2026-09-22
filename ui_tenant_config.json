@@ -1,0 +1,12 @@
+{
+  "role": "superadmin",
+  "entities": [
+    "Sites",
+    "Roles",
+    "Task Defs",
+    "Users",
+    "Instruments",
+    "Active Jobs",
+    "Active Tasks"
+  ]
+}

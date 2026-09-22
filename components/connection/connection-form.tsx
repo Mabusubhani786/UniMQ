@@ -53,19 +53,21 @@ export function ConnectionForm({
   onCancel,
   onTest,
   isSubmitting = false,
+  autoConnect = false,
 }: {
   initialData?: Partial<ConnectionFormData>
   onSubmit: (data: ConnectionFormData) => void
   onCancel?: () => void
   onTest?: (data: ConnectionFormData) => void
   isSubmitting?: boolean
+  autoConnect?: boolean
 }) {
   const [data, setData] = React.useState<ConnectionFormData>({
     ...defaultValues,
     ...initialData,
   })
   const [errors, setErrors] = React.useState<Record<string, string>>({})
-  const [showAuth, setShowAuth] = React.useState(false)
+  const [showAuth, setShowAuth] = React.useState(true)
   const [showSession, setShowSession] = React.useState(false)
   const [showPassword, setShowPassword] = React.useState(false)
 

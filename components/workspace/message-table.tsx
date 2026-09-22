@@ -3,6 +3,7 @@
 import * as React from "react"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
+import { AlertTriangle } from "lucide-react"
 
 interface Message {
   id: string
@@ -35,32 +36,50 @@ export function MessageTable({
   const containerRef = React.useRef<HTMLDivElement>(null)
   const [autoScroll, setAutoScroll] = React.useState(true)
 
+  // Track new messages for shine effect
+  const [newMessageIds, setNewMessageIds] = React.useState<Set<string>>(new Set())
+  
+  React.useEffect(() => {
+    const lastMsg = messages[messages.length - 1]
+    if (lastMsg && messages.length > 0) {
+      setNewMessageIds(new Set([lastMsg.id]))
+      const timer = setTimeout(() => setNewMessageIds(new Set()), 1500)
+      return () => clearTimeout(timer)
+    }
+  }, [messages])
+
   React.useEffect(() => {
     if (autoScroll && endRef.current) {
-      endRef.current.scrollIntoView({ behavior: "instant" })
+      endRef.current.scrollIntoView({ behavior: "smooth" })
     }
   }, [messages.length, autoScroll])
 
   const handleScroll = () => {
     if (!containerRef.current) return
     const { scrollTop, scrollHeight, clientHeight } = containerRef.current
-    setAutoScroll(scrollHeight - scrollTop - clientHeight < 50)
+    setAutoScroll(scrollHeight - scrollTop - clientHeight < 100)
   }
 
   if (messages.length === 0) {
     return (
-      <div className={cn("flex items-center justify-center p-8 text-sm text-muted-foreground", className)}>
-        No messages yet. Subscribe to see traffic.
+      <div className={cn("flex flex-col items-center justify-center gap-2 p-8 text-center", className)}>
+        <div className="rounded-full bg-muted p-4">
+          <AlertTriangle className="size-6 text-muted-foreground" />
+        </div>
+        <div>
+          <p className="text-sm font-medium">No messages yet</p>
+          <p className="text-xs text-muted-foreground">Subscribe to a topic to see incoming messages</p>
+        </div>
       </div>
     )
   }
 
   return (
-    <div className={cn("flex flex-col", className)}>
-      <div className="flex items-center border-b px-3 py-1.5 text-xs font-medium text-muted-foreground">
+    <div className={cn("flex flex-col h-full", className)}>
+      <div className="flex items-center border-b bg-muted/50 px-4 py-2 text-xs font-medium text-muted-foreground">
         <span className="w-24 shrink-0">Time</span>
-        <span className="flex-1">Topic</span>
-        <span className="w-16 shrink-0 truncate">Payload</span>
+        <span className="flex-1 min-w-0">Topic</span>
+        <span className="w-32 shrink-0">Payload</span>
         <span className="w-16 shrink-0 text-right">Size</span>
         <span className="w-10 shrink-0 text-center">QoS</span>
       </div>
@@ -71,33 +90,29 @@ export function MessageTable({
       >
         {messages.map((msg) => {
           let preview = msg.payload
-          if (preview.length > 80) preview = preview.slice(0, 80) + "…"
+          if (preview.length > 60) preview = preview.slice(0, 60) + "..."
+          const isNew = newMessageIds.has(msg.id)
 
           return (
-            <button
+            <div
               key={msg.id}
-              onClick={() => onSelect?.(msg.id)}
               className={cn(
-                "flex w-full items-center border-b px-3 py-1.5 text-left text-xs transition-colors",
-                selected === msg.id
-                  ? "bg-accent-wash border-l-2 border-l-accent"
-                  : "hover:bg-muted border-l-2 border-l-transparent"
+                "relative flex w-full items-center border-b px-4 py-2 text-left text-xs transition-colors hover:bg-muted/50",
+                selected === msg.id && "bg-accent-wash border-l-2 border-l-accent",
+                isNew && "bg-gradient-to-r from-emerald-500/20 to-transparent"
               )}
             >
-              <span className="w-24 shrink-0 font-mono text-muted-foreground tabular-nums">
-                {msg.timestamp}
-              </span>
+              {isNew && (
+                <span className="absolute left-0 top-0 h-full w-1 bg-emerald-500 animate-pulse" />
+              )}
+              <span className="w-24 shrink-0 font-mono text-muted-foreground">{msg.timestamp}</span>
               <span className="flex-1 truncate font-mono">{msg.topic}</span>
-              <span className="w-16 shrink-0 truncate font-mono text-muted-foreground text-[11px]">
-                {preview}
-              </span>
-              <span className="w-16 shrink-0 text-right font-mono text-muted-foreground tabular-nums">
-                {formatSize(msg.size)}
-              </span>
+              <span className="w-32 shrink-0 truncate font-mono text-muted-foreground">{preview}</span>
+              <span className="w-16 shrink-0 text-right font-mono text-muted-foreground">{formatSize(msg.size)}</span>
               <span className="w-10 shrink-0 text-center">
-                <Badge variant="outline" className="text-[10px]">Q{msg.qos}</Badge>
+                <Badge variant="outline" className="text-[9px] px-1">Q{msg.qos}</Badge>
               </span>
-            </button>
+            </div>
           )
         })}
         <div ref={endRef} />

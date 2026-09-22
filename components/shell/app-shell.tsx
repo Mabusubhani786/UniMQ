@@ -11,10 +11,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const profiles = useMqttStore((s) => s.profiles)
   const activeProfileId = useMqttStore((s) => s.activeProfileId)
   const messagesPerSecond = useMqttStore((s) => s.messagesPerSecond)
-  const topicTree = useMqttStore((s) => s.topicTree)
+  const totalMessages = useMqttStore((s) => s.totalMessages)
 
   const activeProfile = profiles.find((p) => p.id === activeProfileId)
-  const topicCount = topicTree.size
 
   return (
     <TooltipProvider>
@@ -28,7 +27,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           connected={status === "connected"}
           connectionName={activeProfile?.name}
           messagesPerSecond={messagesPerSecond}
-          topicsCount={topicCount}
+          topicsCount={totalMessages}
         />
       </div>
     </TooltipProvider>
