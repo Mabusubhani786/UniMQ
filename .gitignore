@@ -34,6 +34,8 @@ pnpm-debug.log*
 
 # sqlite database files
 /data
+/db/unimq.dev.sqlite*
+/db/.migrate-*/
 
 # typescript
 *.tsbuildinfo
