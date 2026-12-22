@@ -17,53 +17,100 @@ import {
 import Link from "next/link"
 import { useTheme } from "next-themes"
 import { Button } from "@/components/ui/button"
-import { Connections, Diagnostics, Exports, History, Settings } from "./screens"
 import { GlassDialog, Status } from "./ui"
-import { Workbench } from "./workbench"
-import { views, type View } from "./preview-data"
+import { usePathname, useRouter } from "next/navigation"
+import { api } from "@/components/live/api"
+import { defaultShortcuts, type Command, type Shortcuts } from "@/lib/shortcuts"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 
 const navigation = {
   connections: {
     title: "Connections",
     path: "/connections",
     icon: Cable,
-    Screen: Connections,
   },
   workbench: {
     title: "Workbench",
     path: "/",
     icon: Terminal,
-    Screen: Workbench,
   },
   history: {
     title: "History & Search",
     path: "/history",
     icon: Search,
-    Screen: History,
   },
   exports: {
     title: "Exports",
     path: "/exports",
     icon: Download,
-    Screen: Exports,
   },
   diagnostics: {
     title: "Diagnostics",
     path: "/diagnostics",
     icon: Activity,
-    Screen: Diagnostics,
   },
   settings: {
     title: "Settings",
     path: "/settings",
     icon: Settings2,
-    Screen: Settings,
   },
 }
 
-export function WorkspaceShell({ view }: { view: View }) {
+const views = Object.keys(navigation) as (keyof typeof navigation)[]
+
+export function WorkspaceShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname()
+  const view = views.find(
+    (key) =>
+      navigation[key].path === pathname ||
+      pathname.startsWith(navigation[key].path + "/")
+  )
   const { resolvedTheme, setTheme } = useTheme()
-  const Screen = navigation[view].Screen
+  const router = useRouter()
+  const [shortcuts, setShortcuts] = useState(defaultShortcuts)
+  const commandTrigger = useRef<HTMLButtonElement | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    function refreshShortcuts() {
+      void api<Shortcuts>("/settings/shortcuts", { signal: controller.signal })
+        .then(setShortcuts)
+        .catch(() => {})
+    }
+    refreshShortcuts()
+    window.addEventListener("unimq-shortcuts", refreshShortcuts)
+    return () => {
+      controller.abort()
+      window.removeEventListener("unimq-shortcuts", refreshShortcuts)
+    }
+  }, [])
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (
+        !(event.metaKey || event.ctrlKey) ||
+        event.altKey ||
+        event.repeat ||
+        event.isComposing ||
+        document.querySelector('[role="dialog"][aria-modal="true"]') ||
+        (event.target instanceof HTMLElement &&
+          event.target.closest("input,textarea,[contenteditable=true],select"))
+      )
+        return
+      const key = event.code.startsWith("Key")
+        ? event.code.slice(3)
+        : event.key.toUpperCase()
+      const chord = `Mod+${event.shiftKey ? "Shift+" : ""}${key}`
+      const command = (Object.keys(shortcuts) as Command[]).find(
+        (name) => shortcuts[name] === chord
+      )
+      if (!command) return
+      event.preventDefault()
+      if (command === "palette") commandTrigger.current?.click()
+      else router.push(navigation[command].path)
+    }
+    window.addEventListener("keydown", shortcut)
+    return () => window.removeEventListener("keydown", shortcut)
+  }, [router, shortcuts])
+
   return (
     <div className="app-shell">
       <a className="skip-nav" href="#main-content">
@@ -76,19 +123,19 @@ export function WorkspaceShell({ view }: { view: View }) {
         </Link>
         <GlassDialog
           title="Workspaces"
-          description="Current preview workspace"
+          description="Open or manage saved workspaces."
           trigger={
             <Button variant="outline" className="workspace-trigger">
               <Network data-icon="inline-start" />
-              Factory Lab
+              Workspaces
               <ChevronDown data-icon="inline-end" />
             </Button>
           }
         >
           <div className="glass-card workspace-option">
             <div>
-              <strong>Factory Lab</strong>
-              <p className="muted">Factory broker · Session preview</p>
+              <strong>Workspaces</strong>
+              <p className="muted">MQTT Workbench · Local runtime</p>
             </div>
             <Link href="/settings" className="text-link">
               Settings
@@ -96,11 +143,43 @@ export function WorkspaceShell({ view }: { view: View }) {
           </div>
         </GlassDialog>
         <p className="broker-context">
-          <strong>Factory broker</strong>
-          <span className="mono muted">mqtt.example.test</span>
+          <strong>MQTT Workbench</strong>
+          <span className="mono muted">Local runtime</span>
         </p>
         <div className="header-actions">
-          <Status>Preview data</Status>
+          <Status>Local</Status>
+          <GlassDialog
+            title="Command palette"
+            description="Navigate the workbench."
+            trigger={
+              <Button
+                ref={commandTrigger}
+                variant="ghost"
+                size="icon"
+                aria-label="Open command palette"
+                aria-keyshortcuts={
+                  shortcuts.palette
+                    ? `${shortcuts.palette.replace("Mod", "Control")} ${shortcuts.palette.replace("Mod", "Meta")}`
+                    : undefined
+                }
+                title="Command palette"
+              >
+                <Search />
+              </Button>
+            }
+          >
+            <nav className="menu-links" aria-label="Workbench commands">
+              {views.map((key) => {
+                const { title, path, icon: Icon } = navigation[key]
+                return (
+                  <Dialog.Close key={key} render={<Link href={path} />}>
+                    <Icon aria-hidden="true" />
+                    {title}
+                  </Dialog.Close>
+                )
+              })}
+            </nav>
+          </GlassDialog>
           <Button
             type="button"
             variant="ghost"
@@ -118,7 +197,7 @@ export function WorkspaceShell({ view }: { view: View }) {
           <span className="compact-navigation">
             <GlassDialog
               title="Navigation"
-              description="Factory Lab · Preview workspace"
+              description="UniMQ workbench"
               trigger={
                 <Button variant="ghost">
                   <Menu data-icon="inline-start" />
@@ -166,14 +245,14 @@ export function WorkspaceShell({ view }: { view: View }) {
         })}
       </nav>
       <main id="main-content" className="app-main" tabIndex={-1}>
-        <Screen />
+        {children}
       </main>
       <footer className="app-footer">
         <span>
           <RadioIndicator />
-          Factory broker
+          MQTT Workbench
         </span>
-        <span>Session preview</span>
+        <span>Local runtime</span>
       </footer>
     </div>
   )

@@ -1,6 +1,6 @@
 # UniMQ technology stack
 
-The repository currently runs a Node.js-hosted Next.js application in `unimq-app/`. It has a functional Hono health endpoint, a local SQLite schema initialized from SQL, and a workbench UI backed by preview data. Tauri desktop packaging, encrypted persistence, and live MQTT are production targets.
+The repository currently runs a Node.js-hosted Next.js application in `unimq-app/`. Its Hono API manages live MQTT.js connections and a local SQLite database initialized from SQL. The web workbench uses dynamic App Router pages and shared CSS design tokens. Tauri desktop packaging and encrypted persistence remain release targets.
 
 Product decisions Q01–Q15 retain their approval status. [UniMQ PRD v1.0](UniMQ_PRD_v1.0.md) · [System Architecture v1.0](UniMQ_System_Architecture_v1.0.md) · [Design specification](DESIGN.md)
 
@@ -12,8 +12,8 @@ Package versions below are from the npm lockfile. [Package manifest](../unimq-ap
 | --- | --- | --- |
 | Runtime and framework | Node.js 24 or newer, npm, Next.js 16.5.1 App Router, React and React DOM 19.3.1, strict TypeScript 5.9.3 | Next.js renders the UI and serves the API on its Node.js runtime. |
 | UI | Tailwind CSS 4.3.5 with PostCSS, shadcn 4.24.1, Base UI 1.10.0, Lucide 1.95.0, next-themes 0.4.6 | Responsive light and dark UI with Inter and Geist Mono loaded through `next/font`. |
-| Workbench | React state and local preview fixtures | Workbench, Connections, History & Search, Exports, Diagnostics, and Settings use sample data. Snapshot downloads export sample messages as JSON or NDJSON. Live broker actions require an MQTT client. |
-| API | Hono 5.0.5 in a Next.js App Router Route Handler | `GET /api/health` is the implemented API endpoint. |
+| Workbench | Dynamic Next.js pages, React state, MQTT.js | Workbench, Connections, History & Search, Exports, Diagnostics, and Settings operate on live profile-scoped broker data and saved SQLite state. |
+| API | Hono 5.0.5 in a Next.js App Router Route Handler | Readiness, profiles, connections, subscriptions, topics, publish, history, exports, settings, and diagnostics. |
 | Database | SQLite via `better-sqlite3` 13.2.0 and Drizzle ORM 0.45.4 | The server uses a local, unencrypted SQLite file. Drizzle maps `schema_migrations` and queries the SQLite catalog. The versioned SQL file owns table definitions, constraints, indexes, triggers, and seed data. |
 | Verification | Node.js test runner, Hono CLI 1.0.1, ESLint 10.17.0, Prettier 3.10.3 | Database tests check initialization, existing-data preservation, and readiness responses. |
 

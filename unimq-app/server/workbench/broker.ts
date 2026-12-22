@@ -1,0 +1,1088 @@
+import { randomUUID, X509Certificate } from "node:crypto"
+import type { ClientRequest } from "node:http"
+import { TLSSocket, type ConnectionOptions } from "node:tls"
+import {
+  connect,
+  type IClientOptions,
+  type IConnackPacket,
+  type MqttClient,
+} from "mqtt"
+import type { z } from "zod"
+import {
+  ApiError,
+  payloadBytes,
+  payloadLimit,
+  type credentials,
+  type publication,
+  type subscription,
+} from "./input.ts"
+import { recordMessage } from "./history.ts"
+import { recordConnectionEvent } from "./diagnostics.ts"
+import { claimBrokerRuntime } from "./ownership.ts"
+import { closeExports, exportObservation, liveExport } from "./live-export.ts"
+import { getProfile, withDatabase, type Sqlite } from "./profiles.ts"
+
+interface Traffic {
+  received: number
+  sent: number
+  bytes: number
+}
+
+function traffic(): Traffic {
+  return { received: 0, sent: 0, bytes: 0 }
+}
+
+interface Connection {
+  profileId: string
+  generationId: string
+  sessionId: string
+  revision: number
+  client: MqttClient
+  state: "connecting" | "connected"
+  busy: boolean
+  stopping: boolean
+  captureFailures: number
+  traffic: Map<number, Traffic>
+}
+
+type ConnectCredentials = z.infer<typeof credentials>
+interface Retry {
+  timer: ReturnType<typeof setTimeout>
+  attempt: number
+}
+const runtime = globalThis as typeof globalThis & {
+  unimqConnections?: Map<string, Connection>
+  unimqRetries?: Map<string, Retry>
+}
+const connections = (runtime.unimqConnections ??= new Map())
+const retries = (runtime.unimqRetries ??= new Map())
+const transientCodes = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "EPIPE",
+  "EAI_AGAIN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  136,
+  137,
+  139,
+])
+
+function cancelRetry(profileId: string) {
+  const pending = retries.get(profileId)
+  if (pending) clearTimeout(pending.timer)
+  retries.delete(profileId)
+}
+
+function scheduleRetry(
+  profileId: string,
+  revision: number,
+  auth: ConnectCredentials,
+  attempt: number
+) {
+  if (attempt > 5 || retries.has(profileId) || connections.has(profileId))
+    return
+  const delay = Math.round(
+    Math.min(30_000, 1000 * 2 ** (attempt - 1)) * (0.8 + Math.random() * 0.4)
+  )
+  const timer = setTimeout(() => {
+    retries.delete(profileId)
+    void connectProfile(profileId, auth, { revision, attempt }).catch(() => {
+      // The connection lifecycle schedules another attempt only for a transient failure.
+    })
+  }, delay)
+  timer.unref()
+  retries.set(profileId, { timer, attempt })
+}
+
+type Profile = ReturnType<typeof getProfile>
+type Subscribe = z.infer<typeof subscription>
+type Publish = z.infer<typeof publication>
+interface Intent extends Subscribe {
+  id: string
+  revision: number
+  desired: number
+}
+type IntentRow = Omit<
+  Intent,
+  "noLocal" | "retainAsPublished" | "identifier"
+> & {
+  noLocal: number
+  retainAsPublished: number
+  identifier: number | null
+}
+function intentOptions(intent: Subscribe) {
+  return {
+    qos: intent.qos,
+    nl: intent.noLocal,
+    rap: intent.retainAsPublished,
+    rh: intent.retainHandling,
+    properties:
+      intent.identifier === undefined
+        ? undefined
+        : { subscriptionIdentifier: intent.identifier },
+  }
+}
+
+function optionsFor(p: Profile, auth: z.infer<typeof credentials>) {
+  const secure = p.transport === "tls" || p.transport === "wss"
+  const allowed = (process.env.UNIMQ_BROKER_ENDPOINTS ?? "")
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+  const authority = p.host.includes(":")
+    ? `[${p.host}]:${p.port}`
+    : `${p.host}:${p.port}`
+  if (
+    p.host !== "127.0.0.1" &&
+    p.host !== "::1" &&
+    !allowed.includes(authority)
+  ) {
+    throw new ApiError(
+      403,
+      "This broker endpoint is not configured in UNIMQ_BROKER_ENDPOINTS"
+    )
+  }
+  if (
+    !secure &&
+    (!auth.allowPlaintext ||
+      p.username !== null ||
+      auth.password !== undefined ||
+      auth.cert ||
+      auth.pfx)
+  ) {
+    throw new ApiError(
+      400,
+      "Plaintext requires confirmation and a profile without credentials"
+    )
+  }
+  if (auth.password !== undefined && p.username === null)
+    throw new ApiError(400, "Set a username before supplying a password")
+  if (p.passwordSecretId || p.clientIdentityId || p.websocketSecretId)
+    throw new ApiError(
+      409,
+      "This profile requires a credential store unavailable to this runtime"
+    )
+  const ca = p.trustSetId
+    ? withDatabase(
+        (sqlite) =>
+          (
+            sqlite
+              .prepare(
+                `SELECT c.der_bytes AS der FROM ca_certificates c JOIN ca_trust_members m USING(profile_id,ca_id)
+       WHERE m.profile_id=? AND m.trust_set_id=?`
+              )
+              .all(p.id, p.trustSetId) as { der: Buffer }[]
+          ).map(({ der }) => new X509Certificate(der).toString()),
+        true
+      )
+    : undefined
+  if (ca?.length === 0)
+    throw new ApiError(409, "The profile has an empty custom trust store")
+  return {
+    protocol: ({ tcp: "mqtt", tls: "mqtts", ws: "ws", wss: "wss" } as const)[
+      p.transport
+    ],
+    port: p.port,
+    path: p.websocketPath ?? undefined,
+    hostname:
+      p.host.includes(":") && (p.transport === "ws" || p.transport === "wss")
+        ? `[${p.host}]`
+        : p.host,
+    clientId: p.clientId,
+    protocolVersion: p.protocol === "5.0" ? 5 : 4,
+    clean: Boolean(p.cleanStart),
+    reconnectPeriod: 0,
+    connectTimeout: 8000,
+    keepalive: 30,
+    resubscribe: false,
+    manualConnect: true,
+    queueQoSZero: false,
+    username: p.username ?? undefined,
+    password: auth.password,
+    cert: auth.cert,
+    key: auth.key,
+    pfx: auth.pfx ? Buffer.from(auth.pfx, "base64") : undefined,
+    passphrase: auth.passphrase,
+    ca,
+    rejectUnauthorized: true,
+    minVersion: "TLSv1.2",
+    properties:
+      p.protocol === "5.0"
+        ? {
+            maximumPacketSize: payloadLimit + 65536,
+            receiveMaximum: 16,
+            sessionExpiryInterval: p.sessionExpiry ?? 0,
+          }
+        : undefined,
+  } satisfies IClientOptions &
+    Pick<ConnectionOptions, "pfx" | "passphrase" | "minVersion">
+}
+
+export function connectionStatus(profileId: string) {
+  const active = connections.get(profileId)
+  const lastMinute = traffic()
+  const second = Math.floor(Date.now() / 1000)
+  for (const [time, bucket] of active?.traffic ?? []) {
+    if (time <= second - 60 || time > second) continue
+    lastMinute.received += bucket.received
+    lastMinute.sent += bucket.sent
+    lastMinute.bytes += bucket.bytes
+  }
+  return {
+    lastMinute,
+    state:
+      active?.state ??
+      (retries.has(profileId) ? "reconnecting" : "disconnected"),
+    reconnectAttempt: retries.get(profileId)?.attempt ?? 0,
+    generationId: active?.generationId ?? null,
+    captureFailures: active?.captureFailures ?? 0,
+  }
+}
+
+function finish(
+  connection: Connection,
+  state: "closed" | "failed",
+  reason: "broker_closed" | "connection_failed" | null
+) {
+  if (connections.get(connection.profileId) !== connection) return
+  connections.delete(connection.profileId)
+  closeExports(connection.generationId)
+  withDatabase((sqlite) =>
+    sqlite
+      .transaction(() => {
+        const now = Date.now()
+        sqlite
+          .prepare(
+            `UPDATE connection_generations SET state=?,ended_at_ms=?,reason_code=?
+      WHERE profile_id=? AND generation_id=? AND ended_at_ms IS NULL`
+          )
+          .run(
+            state,
+            now,
+            reason,
+            connection.profileId,
+            connection.generationId
+          )
+        sqlite
+          .prepare(
+            "UPDATE mqtt_sessions SET state='disconnected' WHERE profile_id=? AND session_id=? AND state='active'"
+          )
+          .run(connection.profileId, connection.sessionId)
+        sqlite
+          .prepare(
+            `UPDATE publish_operations SET state='unknown',updated_at_ms=?,reason_code='connection_closed'
+      WHERE profile_id=? AND generation_id=? AND state IN ('reserved','submitted')`
+          )
+          .run(now, connection.profileId, connection.generationId)
+        recordConnectionEvent(
+          sqlite,
+          connection.profileId,
+          reason ?? "disconnected"
+        )
+      })
+      .immediate()
+  )
+}
+
+function observe(
+  connection: Connection,
+  packet: Parameters<typeof recordMessage>[1]
+) {
+  if (
+    connections.get(connection.profileId) !== connection ||
+    connection.state !== "connected"
+  )
+    return
+  const second = Math.floor(Date.now() / 1000)
+  const bucket = connection.traffic.get(second) ?? traffic()
+  if (packet.operationId) bucket.sent++
+  else bucket.received++
+  bucket.bytes += packet.payload.length
+  if (!connection.traffic.has(second)) {
+    for (const time of connection.traffic.keys()) {
+      if (time <= second - 60 || time > second) connection.traffic.delete(time)
+    }
+    connection.traffic.set(second, bucket)
+  }
+  if (!packet.operationId) exportObservation(connection.generationId, packet)
+  try {
+    recordMessage(connection, packet)
+  } catch {
+    connection.captureFailures++
+    try {
+      withDatabase((sqlite) => {
+        const now = Date.now()
+        sqlite
+          .prepare(
+            `INSERT INTO history_gaps
+          (profile_id,generation_id,consumer,reason_code,known_count,unknown_loss,from_ms,to_ms)
+          VALUES (?,?,'history','capture_rejected',1,0,?,?)`
+          )
+          .run(connection.profileId, connection.generationId, now, now)
+      })
+    } catch {
+      /* The live counter remains available when the store is unavailable. */
+    }
+  }
+}
+
+function deadline<T>(promise: Promise<T>, ms = 8000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            new ApiError(
+              502,
+              "The broker did not confirm the operation in time"
+            )
+          ),
+        ms
+      )
+    }),
+  ]).finally(() => clearTimeout(timer))
+}
+
+function generationConnected(
+  connection: Connection,
+  negotiated: "1.2" | "1.3" | null,
+  packet: IConnackPacket
+) {
+  withDatabase((sqlite) =>
+    sqlite
+      .transaction(() => {
+        const current = getProfile(sqlite, connection.profileId)
+        if (current.revision !== connection.revision)
+          throw new ApiError(409, "Broker profile changed while connecting")
+        if (packet.sessionPresent) {
+          const existing = sqlite
+            .prepare(
+              `SELECT s.session_id AS id FROM mqtt_sessions s
+            JOIN profile_revisions r ON r.profile_id=s.profile_id AND r.revision=s.origin_revision
+            WHERE s.profile_id=? AND s.state='disconnected' AND s.client_id=? AND s.protocol=?
+              AND r.host=? AND r.port=? AND r.transport=? AND r.websocket_path IS ?
+            ORDER BY s.created_at_ms DESC LIMIT 1`
+            )
+            .get(
+              current.id,
+              current.clientId,
+              current.protocol,
+              current.host,
+              current.port,
+              current.transport,
+              current.websocketPath
+            ) as { id: string } | undefined
+          if (!existing || current.cleanStart)
+            throw new ApiError(
+              409,
+              "The broker resumed an unrecognized session. Enable clean sessions to reset it."
+            )
+          sqlite
+            .prepare(
+              "UPDATE mqtt_sessions SET state='active' WHERE profile_id=? AND session_id=?"
+            )
+            .run(current.id, existing.id)
+          connection.sessionId = existing.id
+        } else {
+          sqlite
+            .prepare(
+              `UPDATE mqtt_sessions SET state='invalidated' WHERE profile_id=? AND client_id=?
+            AND protocol=? AND state='disconnected' AND origin_revision IN
+            (SELECT revision FROM profile_revisions WHERE profile_id=? AND host=? AND port=? AND transport=? AND websocket_path IS ?)`
+            )
+            .run(
+              current.id,
+              current.clientId,
+              current.protocol,
+              current.id,
+              current.host,
+              current.port,
+              current.transport,
+              current.websocketPath
+            )
+          sqlite
+            .prepare(
+              `INSERT INTO mqtt_sessions (profile_id,session_id,origin_revision,client_id,protocol,state,created_at_ms)
+            VALUES (?,?,?,?,?,'active',?)`
+            )
+            .run(
+              current.id,
+              connection.sessionId,
+              current.revision,
+              current.clientId,
+              current.protocol,
+              Date.now()
+            )
+        }
+        sqlite
+          .prepare(
+            `UPDATE connection_generations SET state='connected',session_id=?,tls_verified=?,negotiated_tls=?,
+      connack_accepted=1,session_present=?,effective_max_qos=?,effective_receive_max=?,effective_packet_max=?,
+      retain_available=?,wildcard_available=?,shared_available=?,subid_available=?
+      WHERE profile_id=? AND generation_id=?`
+          )
+          .run(
+            connection.sessionId,
+            Number(negotiated !== null),
+            negotiated,
+            Number(packet.sessionPresent),
+            packet.properties?.maximumQoS ?? null,
+            packet.properties?.receiveMaximum ?? null,
+            packet.properties?.maximumPacketSize ?? null,
+            packet.properties?.retainAvailable === undefined
+              ? null
+              : Number(packet.properties.retainAvailable),
+            packet.properties?.wildcardSubscriptionAvailable === undefined
+              ? null
+              : Number(packet.properties.wildcardSubscriptionAvailable),
+            packet.properties?.sharedSubscriptionAvailable === undefined
+              ? null
+              : Number(packet.properties.sharedSubscriptionAvailable),
+            packet.properties?.subscriptionIdentifiersAvailable === undefined
+              ? null
+              : Number(packet.properties.subscriptionIdentifiersAvailable),
+            current.id,
+            connection.generationId
+          )
+        recordConnectionEvent(sqlite, current.id, "connected")
+      })
+      .immediate()
+  )
+  connection.state = "connected"
+}
+
+export async function connectProfile(
+  profileId: string,
+  auth: ConnectCredentials,
+  retry?: { revision: number; attempt: number }
+) {
+  if (connections.has(profileId))
+    throw new ApiError(409, "This broker already has an active connection")
+  cancelRetry(profileId)
+  if (connections.size + retries.size >= 10)
+    throw new ApiError(429, "The connection limit is 10")
+  const p = withDatabase((sqlite) => getProfile(sqlite, profileId), true)
+  if (retry && (p.revision !== retry.revision || !p.reconnectEnabled)) {
+    throw new ApiError(
+      409,
+      "The broker profile changed before the reconnect attempt"
+    )
+  }
+  const options = optionsFor(p, auth)
+  let wsTls: TLSSocket | undefined
+  const wsOptions = {
+    followRedirects: false,
+    maxPayload: payloadLimit + 65536,
+    minVersion: "TLSv1.2",
+    finishRequest(request: ClientRequest) {
+      request.on("socket", (socket) => {
+        if (socket instanceof TLSSocket) wsTls = socket
+      })
+      request.end()
+    },
+  } satisfies NonNullable<IClientOptions["wsOptions"]> & {
+    followRedirects: boolean
+    maxPayload: number
+    finishRequest(request: ClientRequest): void
+  }
+  const client = connect({ ...options, wsOptions })
+  const connection: Connection = {
+    profileId,
+    generationId: randomUUID(),
+    sessionId: randomUUID(),
+    revision: p.revision,
+    state: "connecting",
+    client,
+    busy: true,
+    stopping: false,
+    captureFailures: 0,
+    traffic: new Map(),
+  }
+  withDatabase((sqlite) =>
+    sqlite
+      .transaction(() => {
+        claimBrokerRuntime(sqlite)
+        if (
+          sqlite
+            .prepare(
+              "SELECT 1 FROM connection_generations WHERE profile_id=? AND ended_at_ms IS NULL"
+            )
+            .get(profileId)
+        ) {
+          throw new ApiError(
+            409,
+            "An unresolved connection generation exists for this profile"
+          )
+        }
+        sqlite
+          .prepare(
+            `INSERT INTO connection_generations
+      (profile_id,generation_id,revision,transport,mqtt_version,started_at_ms,state)
+      VALUES (?,?,?,?,?,?,'connecting')`
+          )
+          .run(
+            profileId,
+            connection.generationId,
+            p.revision,
+            p.transport,
+            p.protocol,
+            Date.now()
+          )
+      })
+      .immediate()
+  )
+  connections.set(profileId, connection)
+  const failure: { kind: "unknown" | "transient" | "permanent" } = {
+    kind: "unknown",
+  }
+  let sessionPresent = false
+  const handshake = new Promise<void>((resolve, reject) => {
+    client.on("disconnect", (packet) => {
+      failure.kind = transientCodes.has(packet.reasonCode ?? 0)
+        ? "transient"
+        : "permanent"
+    })
+    client.on("error", (error) => {
+      const code = "code" in error ? error.code : undefined
+      failure.kind =
+        (typeof code === "string" || typeof code === "number") &&
+        transientCodes.has(code)
+          ? "transient"
+          : "permanent"
+      reject(
+        new ApiError(
+          502,
+          "Broker connection failed. Check credentials, TLS trust, and the endpoint."
+        )
+      )
+    })
+    client.once("close", () => {
+      reject(new ApiError(502, "The broker connection closed"))
+      try {
+        const shouldReconnect =
+          !connection.stopping &&
+          connection.state === "connected" &&
+          failure.kind !== "permanent"
+        finish(
+          connection,
+          connection.stopping ? "closed" : "failed",
+          connection.stopping ? null : "broker_closed"
+        )
+        if (shouldReconnect && p.reconnectEnabled)
+          scheduleRetry(profileId, p.revision, auth, 1)
+      } catch {
+        /* The SQL generation remains unresolved if the database is unavailable. */
+      }
+    })
+    client.once("connect", (packet) => {
+      try {
+        const socket = p.transport === "wss" ? wsTls : client.stream
+        let protocol: "1.2" | "1.3" | null = null
+        if (p.transport === "wss" || p.transport === "tls") {
+          const version =
+            socket instanceof TLSSocket && socket.authorized
+              ? socket.getProtocol()
+              : null
+          if (version !== "TLSv1.2" && version !== "TLSv1.3")
+            throw new ApiError(502, "Could not verify the TLS connection")
+          protocol = version === "TLSv1.2" ? "1.2" : "1.3"
+        }
+        generationConnected(connection, protocol, packet)
+        sessionPresent = packet.sessionPresent
+        resolve()
+      } catch (error) {
+        reject(error)
+      }
+    })
+    client.on("message", (topic, payload, packet) =>
+      observe(connection, {
+        topic,
+        payload,
+        qos: packet.qos,
+        retain: packet.retain,
+        dup: packet.dup,
+        properties: packet.properties
+          ? {
+              contentType: packet.properties.contentType,
+              payloadFormatIndicator: packet.properties.payloadFormatIndicator,
+              messageExpiryInterval: packet.properties.messageExpiryInterval,
+              responseTopic: packet.properties.responseTopic,
+              correlationData:
+                packet.properties.correlationData?.toString("base64"),
+            }
+          : undefined,
+      })
+    )
+    try {
+      client.connect()
+    } catch {
+      reject(new ApiError(502, "Unable to initialize the broker transport"))
+    }
+  })
+
+  try {
+    await deadline(handshake, 9000)
+    const intents = withDatabase((sqlite) => {
+      const desired = readIntents(sqlite, profileId)
+      if (!sessionPresent) return desired.filter((intent) => intent.desired)
+      const rows = sqlite
+        .prepare(
+          `SELECT subscription_id AS id,intent_revision AS revision,state
+        FROM subscription_effective WHERE profile_id=? AND session_id=?`
+        )
+        .all(profileId, connection.sessionId) as {
+        id: string
+        revision: number
+        state: string
+      }[]
+      const acknowledged = new Map(rows.map((row) => [row.id, row]))
+      return desired.filter((intent) => {
+        const previous = acknowledged.get(intent.id)
+        return (
+          previous?.revision !== intent.revision ||
+          previous.state !== (intent.desired ? "active" : "removed")
+        )
+      })
+    }, true)
+    // Restore at most eight filters concurrently so each acknowledgement retains its own intent.
+    for (
+      let index = 0;
+      index < intents.length && client.connected;
+      index += 8
+    ) {
+      await Promise.allSettled(
+        intents
+          .slice(index, index + 8)
+          .map((intent) => applySubscription(connection, intent))
+      )
+    }
+    if (connections.get(profileId) !== connection)
+      throw new ApiError(
+        502,
+        "The broker disconnected during subscription restoration"
+      )
+    return connectionStatus(profileId)
+  } catch (error) {
+    try {
+      finish(connection, "failed", "connection_failed")
+    } finally {
+      client.end(true)
+    }
+    if (
+      !connection.stopping &&
+      connection.state === "connecting" &&
+      p.reconnectEnabled &&
+      (failure.kind === "transient" ||
+        (failure.kind === "unknown" &&
+          error instanceof ApiError &&
+          error.message.includes("in time")))
+    ) {
+      scheduleRetry(profileId, p.revision, auth, (retry?.attempt ?? 0) + 1)
+    }
+    throw error
+  } finally {
+    connection.busy = false
+  }
+}
+
+function live(profileId: string) {
+  const connection = connections.get(profileId)
+  if (
+    !connection ||
+    connection.state !== "connected" ||
+    !connection.client.connected ||
+    connection.busy ||
+    connection.stopping
+  )
+    throw new ApiError(409, "Broker connection is not ready")
+  return connection
+}
+
+export function streamProfile(
+  profileId: string,
+  filter: string,
+  signal: AbortSignal
+) {
+  return liveExport(live(profileId).generationId, filter, signal)
+}
+
+export async function disconnectProfile(profileId: string) {
+  cancelRetry(profileId)
+  const connection = connections.get(profileId)
+  if (connection) {
+    connection.stopping = true
+    try {
+      await deadline(connection.client.endAsync(false), 2000)
+    } catch {
+      connection.client.end(true)
+    }
+    finish(connection, "closed", null)
+  } else withDatabase((sqlite) => getProfile(sqlite, profileId), true)
+  return connectionStatus(profileId)
+}
+
+function readIntents(sqlite: Sqlite, profileId: string) {
+  const rows = sqlite
+    .prepare(
+      `SELECT subscription_id AS id,filter,requested_qos AS qos,revision,desired,
+    no_local AS noLocal,retain_as_published AS retainAsPublished,retain_handling AS retainHandling,subscription_identifier AS identifier
+    FROM subscription_intents WHERE profile_id=? ORDER BY filter LIMIT 200`
+    )
+    .all(profileId) as IntentRow[]
+  return rows.map((row) => ({
+    ...row,
+    noLocal: Boolean(row.noLocal),
+    retainAsPublished: Boolean(row.retainAsPublished),
+    identifier: row.identifier ?? undefined,
+  }))
+}
+
+export function subscriptions(profileId: string) {
+  return withDatabase((sqlite) => {
+    getProfile(sqlite, profileId)
+    const active = connections.get(profileId)
+    return sqlite
+      .prepare(
+        `SELECT i.subscription_id AS id,i.filter,i.requested_qos AS qos,i.desired,
+      coalesce(e.state,'pending') AS state,e.granted_qos AS grantedQos
+      FROM subscription_intents i LEFT JOIN subscription_effective e ON e.profile_id=i.profile_id
+      AND e.subscription_id=i.subscription_id AND e.session_id=? AND e.intent_revision=i.revision
+      WHERE i.profile_id=? ORDER BY filter LIMIT 200`
+      )
+      .all(active?.sessionId ?? null, profileId)
+  }, true)
+}
+
+async function applySubscription(connection: Connection, intent: Intent) {
+  const { profileId, sessionId, generationId, client } = connection
+  const batch = randomUUID()
+  withDatabase((sqlite) =>
+    sqlite
+      .transaction(() => {
+        sqlite
+          .prepare(
+            `INSERT INTO subscription_batches
+      (profile_id,batch_id,generation_id,session_id,action,state,created_at_ms) VALUES (?,?,?,?,?,'pending',?)`
+          )
+          .run(
+            profileId,
+            batch,
+            generationId,
+            sessionId,
+            intent.desired ? "subscribe" : "unsubscribe",
+            Date.now()
+          )
+        sqlite
+          .prepare(
+            `INSERT INTO subscription_batch_items
+      (profile_id,batch_id,item_no,subscription_id,intent_revision,filter_snapshot,qos_snapshot,options_json,state)
+      VALUES (?,?,0,?,?,?,?,?,'pending')`
+          )
+          .run(
+            profileId,
+            batch,
+            intent.id,
+            intent.revision,
+            intent.filter,
+            intent.qos,
+            JSON.stringify(intentOptions(intent))
+          )
+      })
+      .immediate()
+  )
+  let granted: number | undefined
+  let accepted = false
+  let timedOut = false
+  try {
+    if (intent.desired) {
+      granted = (
+        await deadline(
+          client.subscribeAsync(intent.filter, intentOptions(intent))
+        )
+      )[0]?.qos
+      accepted = granted !== undefined && granted <= intent.qos
+    } else {
+      const packet = await deadline(client.unsubscribeAsync(intent.filter))
+      accepted =
+        packet?.cmd === "unsuback" &&
+        (!packet.granted?.length || packet.granted.every((code) => code < 128))
+    }
+  } catch {
+    timedOut = true
+  }
+  withDatabase((sqlite) =>
+    sqlite
+      .transaction(() => {
+        sqlite
+          .prepare(
+            "UPDATE subscription_batch_items SET state=?,granted_qos=? WHERE profile_id=? AND batch_id=?"
+          )
+          .run(
+            accepted ? "accepted" : timedOut ? "unknown" : "rejected",
+            accepted ? (granted ?? null) : null,
+            profileId,
+            batch
+          )
+        sqlite
+          .prepare(
+            "UPDATE subscription_batches SET state=? WHERE profile_id=? AND batch_id=?"
+          )
+          .run(
+            accepted ? "completed" : timedOut ? "unknown" : "failed",
+            profileId,
+            batch
+          )
+        sqlite
+          .prepare(
+            `INSERT INTO subscription_effective VALUES (?,?,?,?,?,?,?,?)
+      ON CONFLICT(profile_id,session_id,subscription_id) DO UPDATE SET ack_generation_id=excluded.ack_generation_id,
+      intent_revision=excluded.intent_revision,state=excluded.state,granted_qos=excluded.granted_qos,updated_at_ms=excluded.updated_at_ms`
+          )
+          .run(
+            profileId,
+            sessionId,
+            intent.id,
+            generationId,
+            intent.revision,
+            accepted
+              ? intent.desired
+                ? "active"
+                : "removed"
+              : timedOut
+                ? "unknown"
+                : "rejected",
+            accepted ? (granted ?? null) : null,
+            Date.now()
+          )
+      })
+      .immediate()
+  )
+  if (!accepted)
+    throw new ApiError(
+      502,
+      timedOut
+        ? "Subscription outcome is unknown"
+        : "The broker rejected the subscription change"
+    )
+}
+
+export async function changeSubscription(
+  profileId: string,
+  input: Subscribe | string
+) {
+  const connection = live(profileId)
+  if (
+    typeof input !== "string" &&
+    connection.client.options.protocolVersion !== 5 &&
+    (input.noLocal ||
+      input.retainAsPublished ||
+      input.retainHandling !== 0 ||
+      input.identifier !== undefined ||
+      input.filter.startsWith("$share/"))
+  ) {
+    throw new ApiError(400, "These subscription options require MQTT 5.0")
+  }
+  connection.busy = true
+  try {
+    const intent = withDatabase((sqlite) =>
+      sqlite
+        .transaction(() => {
+          const intents = readIntents(sqlite, profileId)
+          const existing = intents.find((item) =>
+            typeof input === "string"
+              ? item.id === input
+              : item.filter === input.filter
+          )
+          if (!existing && intents.length >= 200)
+            throw new ApiError(409, "Subscription limit reached")
+          const desired = Number(typeof input !== "string")
+          const values = typeof input === "string" ? existing : input
+          if (!values) throw new ApiError(404, "Subscription not found")
+          const id = existing?.id ?? randomUUID()
+          const revision = (existing?.revision ?? 0) + 1
+          const newIntent = { ...values, id, revision, desired }
+          sqlite
+            .prepare(
+              `INSERT INTO subscription_intents
+        (profile_id,subscription_id,filter,revision,desired,requested_qos,no_local,retain_as_published,retain_handling,subscription_identifier,updated_at_ms)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(profile_id,filter) DO UPDATE SET revision=excluded.revision,
+        desired=excluded.desired,requested_qos=excluded.requested_qos,no_local=excluded.no_local,retain_as_published=excluded.retain_as_published,
+        retain_handling=excluded.retain_handling,subscription_identifier=excluded.subscription_identifier,updated_at_ms=excluded.updated_at_ms`
+            )
+            .run(
+              profileId,
+              id,
+              newIntent.filter,
+              revision,
+              desired,
+              values.qos,
+              Number(values.noLocal),
+              Number(values.retainAsPublished),
+              values.retainHandling,
+              values.identifier ?? null,
+              Date.now()
+            )
+          return newIntent
+        })
+        .immediate()
+    )
+    await applySubscription(connection, intent)
+    return subscriptions(profileId)
+  } finally {
+    connection.busy = false
+  }
+}
+
+interface PublishRow {
+  id: string
+  profile_id: string
+  topic: string
+  payload: Buffer
+  qos: number
+  retain: number
+  state: string
+  properties: string
+}
+export async function publish(
+  profileId: string,
+  input: Publish,
+  replayObservedAt?: number
+) {
+  const payload = payloadBytes(input)
+  const properties = JSON.stringify(input.properties ?? {})
+  const previous = withDatabase(
+    (sqlite) =>
+      sqlite
+        .prepare(
+          `SELECT operation_id AS id,profile_id,topic,payload,qos,retain,state,properties_json AS properties
+    FROM publish_operations WHERE request_id=?`
+        )
+        .get(input.requestId) as PublishRow | undefined,
+    true
+  )
+  if (previous) {
+    if (
+      previous.profile_id !== profileId ||
+      previous.topic !== input.topic ||
+      previous.qos !== input.qos ||
+      previous.retain !== Number(input.retain) ||
+      previous.properties !== properties ||
+      !previous.payload.equals(payload)
+    )
+      throw new ApiError(409, "Request ID has already been used")
+    return { id: previous.id, state: previous.state }
+  }
+  const connection = live(profileId)
+  if (connection.client.options.protocolVersion !== 5 && properties !== "{}") {
+    throw new ApiError(400, "Publish properties require MQTT 5.0")
+  }
+  let outboundProperties = input.properties
+  if (
+    replayObservedAt !== undefined &&
+    input.properties?.messageExpiryInterval !== undefined
+  ) {
+    const elapsed = Math.ceil(Math.max(0, Date.now() - replayObservedAt) / 1000)
+    const remaining = input.properties.messageExpiryInterval - elapsed
+    if (remaining <= 0)
+      throw new ApiError(
+        409,
+        "Original MQTT message expiry elapsed. Create a new publish to set a new expiry."
+      )
+    outboundProperties = {
+      ...input.properties,
+      messageExpiryInterval: remaining,
+    }
+  }
+  const id = randomUUID()
+  withDatabase((sqlite) =>
+    sqlite
+      .transaction(() => {
+        const pending = sqlite
+          .prepare(
+            `SELECT count(*) AS count FROM publish_operations WHERE profile_id=?
+      AND generation_id=? AND state='submitted'`
+          )
+          .get(profileId, connection.generationId) as { count: number }
+        if (pending.count >= 16)
+          throw new ApiError(429, "Broker publish capacity reached")
+        const now = Date.now()
+        sqlite
+          .prepare(
+            `INSERT INTO publish_operations
+      (profile_id,operation_id,request_id,generation_id,profile_revision,topic,payload,qos,retain,properties_json,state,created_at_ms,updated_at_ms)
+      VALUES (?,?,?,?,?,?,?,?,?,?,'reserved',?,?)`
+          )
+          .run(
+            profileId,
+            id,
+            input.requestId,
+            connection.generationId,
+            connection.revision,
+            input.topic,
+            payload,
+            input.qos,
+            Number(input.retain),
+            properties,
+            now,
+            now
+          )
+        sqlite
+          .prepare(
+            "UPDATE publish_operations SET state='submitted' WHERE profile_id=? AND operation_id=?"
+          )
+          .run(profileId, id)
+      })
+      .immediate()
+  )
+  let state = "unknown"
+  try {
+    const correlationData = outboundProperties?.correlationData
+    const packetProperties = outboundProperties && {
+      ...outboundProperties,
+      correlationData: correlationData
+        ? Buffer.from(correlationData, "base64")
+        : undefined,
+    }
+    const result = await deadline(
+      connection.client.publishAsync(input.topic, payload, {
+        qos: input.qos,
+        retain: input.retain,
+        properties: packetProperties,
+      })
+    )
+    if (connections.get(profileId) === connection) {
+      state =
+        result &&
+        typeof result === "object" &&
+        "reasonCode" in result &&
+        Number(result.reasonCode) >= 128
+          ? "failed"
+          : input.qos === 0
+            ? "sent"
+            : "acknowledged"
+    }
+  } catch {
+    /* A submission error cannot prove the broker did not receive the publish. */
+  }
+  withDatabase((sqlite) =>
+    sqlite
+      .prepare(
+        `UPDATE publish_operations SET state=?,updated_at_ms=? WHERE
+    profile_id=? AND operation_id=? AND state='submitted'`
+      )
+      .run(state, Date.now(), profileId, id)
+  )
+  if (state === "sent" || state === "acknowledged")
+    observe(connection, {
+      topic: input.topic,
+      payload,
+      qos: input.qos,
+      retain: input.retain,
+      operationId: id,
+      properties: outboundProperties,
+    })
+  return { id, state }
+}
