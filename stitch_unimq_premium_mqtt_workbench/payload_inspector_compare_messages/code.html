@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>UniMQ — Payload inspector — Compare messages</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&amp;family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "error": "#ffb4ab",
+            "tertiary-container": "#8c97a4",
+            "surface-container-low": "#131d22",
+            "primary-fixed-dim": "#dcc2ab",
+            "surface-tint": "#dcc2ab",
+            "on-secondary-fixed": "#001f2a",
+            "tertiary": "#bcc8d5",
+            "inverse-on-surface": "#283237",
+            "on-surface": "#d9e4eb",
+            "surface-variant": "#2c363c",
+            "tertiary-fixed-dim": "#bcc8d5",
+            "on-secondary-fixed-variant": "#1a4c5f",
+            "on-primary-container": "#3b2c1c",
+            "surface-container-highest": "#2c363c",
+            "on-tertiary-fixed-variant": "#3d4853",
+            "on-primary": "#3d2d1d",
+            "on-secondary": "#003546",
+            "on-error": "#690005",
+            "outline": "#9a8f86",
+            "on-background": "#d9e4eb",
+            "secondary-fixed": "#bde9ff",
+            "surface-bright": "#313b40",
+            "on-tertiary": "#27313c",
+            "inverse-surface": "#d9e4eb",
+            "error-container": "#93000a",
+            "primary-container": "#a9927d",
+            "surface-container-high": "#212b31",
+            "on-primary-fixed": "#26190a",
+            "outline-variant": "#4e453e",
+            "on-tertiary-container": "#252f3a",
+            "background": "#0b151a",
+            "surface-container": "#172126",
+            "surface-container-lowest": "#060f14",
+            "on-error-container": "#ffdad6",
+            "on-surface-variant": "#d1c4ba",
+            "inverse-primary": "#6e5b48",
+            "tertiary-fixed": "#d8e4f2",
+            "secondary-container": "#1d4f62",
+            "surface": "#0b151a",
+            "on-primary-fixed-variant": "#554332",
+            "secondary-fixed-dim": "#9ecde4",
+            "on-tertiary-fixed": "#121d27",
+            "surface-dim": "#0b151a",
+            "primary": "#dcc2ab",
+            "on-secondary-container": "#90bfd5",
+            "secondary": "#9ecde4",
+            "primary-fixed": "#f9dec6"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "margin": "1rem",
+            "space-sm": "0.5rem",
+            "space-xs": "0.25rem",
+            "gutter": "0.75rem",
+            "space-xl": "1.5rem",
+            "space-md": "0.75rem",
+            "space-lg": "1rem"
+          },
+          "fontFamily": {
+            "body-md": ["Inter"],
+            "pane-title": ["Inter"],
+            "page-title": ["Inter"],
+            "body-sm": ["Inter"],
+            "control-label": ["Inter"],
+            "timestamp": ["Geist Mono"],
+            "section-heading": ["Inter"],
+            "code-md": ["Geist Mono"],
+            "badge-label": ["Inter"],
+            "code-sm": ["Geist Mono"]
+          },
+          "fontSize": {
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "pane-title": ["16px", { "lineHeight": "24px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "page-title": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
+            "body-sm": ["13px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "control-label": ["14px", { "lineHeight": "20px", "fontWeight": "500" }],
+            "timestamp": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+            "section-heading": ["14px", { "lineHeight": "20px", "fontWeight": "600" }],
+            "code-md": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "badge-label": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "code-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 20;
+      font-size: 20px;
+      line-height: 1;
+      user-select: none;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2c363c;
+      border-radius: 3px;
+    }
+  </style>
+</head>
+<body class="bg-background text-on-surface font-body-md text-body-md h-screen w-screen overflow-hidden flex flex-col antialiased selection:bg-secondary-container selection:text-on-surface">
+<!-- TopNavBar (52px) -->
+<header class="bg-surface-container-low dark:bg-surface-container-low docked full-width top-0 h-[52px] shrink-0 border-b border-outline-variant dark:border-outline-variant flex justify-between items-center w-full px-space-lg">
+<div class="flex items-center gap-space-lg">
+<!-- Brand Logo / Wordmark -->
+<div class="flex items-center gap-space-sm">
+<span class="w-2.5 h-2.5 rounded-sm bg-primary-container inline-block"></span>
+<span class="text-pane-title font-pane-title text-on-surface dark:text-on-surface tracking-tight">UniMQ</span>
+</div>
+<span class="h-4 w-px bg-outline-variant"></span>
+<!-- Workspace Selector -->
+<button class="flex items-center gap-space-xs px-space-sm py-space-xs rounded-lg text-control-label font-control-label text-on-surface hover:bg-surface-container-high dark:hover:bg-surface-container-high transition-all duration-150 active:scale-[0.98]" type="button">
+<span>Factory Lab</span>
+<span class="material-symbols-outlined text-on-surface-variant" data-icon="expand_more" style="font-size: 16px;">expand_more</span>
+</button>
+<!-- Active Broker -->
+<div class="flex items-center gap-space-xs text-body-sm font-body-sm text-on-surface-variant">
+<span class="material-symbols-outlined text-on-surface-variant" data-icon="dns" style="font-size: 16px;">dns</span>
+<span class="font-code-sm text-code-sm">Factory broker at mqtt.example.test</span>
+</div>
+</div>
+<!-- Trailing Primary Action / Status Badge -->
+<div class="flex items-center gap-space-md">
+<div class="flex items-center gap-space-xs px-space-md py-space-xs rounded-lg bg-surface-container-high border border-outline-variant">
+<span class="w-2 h-2 rounded-full bg-secondary inline-block"></span>
+<span class="text-badge-label font-badge-label text-secondary">Connected</span>
+</div>
+</div>
+</header>
+<!-- Main Workspace Shell -->
+<div class="flex flex-1 min-h-0 overflow-hidden">
+<!-- SideNavBar (56px) -->
+<nav aria-label="Primary navigation" class="bg-surface-container-low dark:bg-surface-container-low docked left-0 w-[56px] h-full shrink-0 border-r border-outline-variant dark:border-outline-variant flex flex-col items-center py-space-sm gap-space-xs">
+<!-- Connections -->
+<a aria-label="Connections" class="w-full flex flex-col items-center justify-center py-space-sm gap-space-xs text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150 active:scale-[0.98]" href="#connections" title="Connections">
+<span class="material-symbols-outlined" data-icon="cable">cable</span>
+<span class="text-[10px] leading-tight font-badge-label truncate max-w-[48px]">Connections</span>
+</a>
+<!-- Workbench (Active) -->
+<a aria-current="page" aria-label="Workbench" class="w-full flex flex-col items-center justify-center py-space-sm gap-space-xs text-primary dark:text-primary border-l-2 border-primary dark:border-primary bg-surface-container hover:bg-surface-container-high dark:hover:bg-surface-container-high transition-all duration-150 active:scale-[0.98]" href="#workbench" title="Workbench">
+<span class="material-symbols-outlined" data-icon="terminal">terminal</span>
+<span class="text-[10px] leading-tight font-badge-label truncate max-w-[48px]">Workbench</span>
+</a>
+<!-- History & Search -->
+<a aria-label="History &amp; Search" class="w-full flex flex-col items-center justify-center py-space-sm gap-space-xs text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150 active:scale-[0.98]" href="#history" title="History &amp; Search">
+<span class="material-symbols-outlined" data-icon="manage_search">manage_search</span>
+<span class="text-[10px] leading-tight font-badge-label truncate max-w-[48px]">History</span>
+</a>
+<!-- Exports -->
+<a aria-label="Exports" class="w-full flex flex-col items-center justify-center py-space-sm gap-space-xs text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150 active:scale-[0.98]" href="#exports" title="Exports">
+<span class="material-symbols-outlined" data-icon="download">download</span>
+<span class="text-[10px] leading-tight font-badge-label truncate max-w-[48px]">Exports</span>
+</a>
+<!-- Diagnostics -->
+<a aria-label="Diagnostics" class="w-full flex flex-col items-center justify-center py-space-sm gap-space-xs text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150 active:scale-[0.98]" href="#diagnostics" title="Diagnostics">
+<span class="material-symbols-outlined" data-icon="monitoring">monitoring</span>
+<span class="text-[10px] leading-tight font-badge-label truncate max-w-[48px]">Diagnostics</span>
+</a>
+<!-- Settings -->
+<a aria-label="Settings" class="mt-auto w-full flex flex-col items-center justify-center py-space-sm gap-space-xs text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150 active:scale-[0.98]" href="#settings" title="Settings">
+<span class="material-symbols-outlined" data-icon="settings">settings</span>
+<span class="text-[10px] leading-tight font-badge-label truncate max-w-[48px]">Settings</span>
+</a>
+</nav>
+<!-- Left Topics / Scope Pane (Compact 260px) -->
+<aside class="w-[260px] shrink-0 bg-surface-container-low border-r border-outline-variant flex flex-col min-h-0">
+<!-- Pane Header -->
+<div class="px-space-md py-space-md border-b border-outline-variant flex items-center justify-between">
+<h2 class="text-pane-title font-pane-title text-on-surface">Topics</h2>
+<span class="text-badge-label font-badge-label text-on-surface-variant px-space-sm py-0.5 rounded bg-surface-container-high border border-outline-variant">Retained</span>
+</div>
+<!-- Filter Input -->
+<div class="p-space-md border-b border-outline-variant">
+<div class="relative flex items-center">
+<span class="material-symbols-outlined absolute left-2.5 text-on-surface-variant pointer-events-none" data-icon="filter_list" style="font-size: 16px;">filter_list</span>
+<input class="w-full bg-surface-container text-on-surface placeholder:text-on-surface-variant text-body-sm font-body-sm pl-8 pr-space-sm py-1.5 rounded-lg border border-outline-variant focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary" id="topicFilter" placeholder="Filter topics..." type="text"/>
+</div>
+</div>
+<!-- Topic Tree -->
+<div class="flex-1 overflow-y-auto py-space-sm px-space-xs space-y-0.5" id="topicTree">
+<!-- factory -->
+<div class="flex items-center gap-space-xs px-space-sm py-1 text-body-sm font-body-sm text-on-surface-variant">
+<span class="material-symbols-outlined" data-icon="expand_more" style="font-size: 16px;">expand_more</span>
+<span class="font-code-sm text-code-sm text-on-surface">factory</span>
+</div>
+<!-- line-1 -->
+<div class="flex items-center gap-space-xs pl-space-lg pr-space-sm py-1 text-body-sm font-body-sm text-on-surface-variant">
+<span class="material-symbols-outlined" data-icon="expand_more" style="font-size: 16px;">expand_more</span>
+<span class="font-code-sm text-code-sm text-on-surface">line-1</span>
+</div>
+<!-- temperature (Selected) -->
+<button class="topic-item w-full flex items-center justify-between pl-8 pr-space-sm py-1.5 rounded-lg bg-surface-container-highest text-on-surface border border-outline-variant text-left transition-colors" data-topic="factory/line-1/temperature" type="button">
+<span class="font-code-sm text-code-sm text-primary truncate">temperature</span>
+<span class="font-timestamp text-timestamp text-on-surface-variant shrink-0 ml-space-xs">64 B</span>
+</button>
+<!-- pressure -->
+<button class="topic-item w-full flex items-center justify-between pl-8 pr-space-sm py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface text-left transition-colors" data-topic="factory/line-1/pressure" type="button">
+<span class="font-code-sm text-code-sm truncate">pressure</span>
+<span class="font-timestamp text-timestamp text-on-surface-variant shrink-0 ml-space-xs">58 B</span>
+</button>
+</div>
+</aside>
+<!-- Main Expanded Payload Inspector Comparison Workspace -->
+<main class="flex-1 flex flex-col min-w-0 min-h-0 bg-surface-container">
+<!-- Workspace Header Bar -->
+<div class="px-space-lg py-space-md border-b border-outline-variant bg-surface-container flex items-center justify-between gap-space-md shrink-0">
+<div class="flex items-center gap-space-md min-w-0">
+<h1 class="text-page-title font-page-title text-on-surface truncate">Payload inspector — Compare messages</h1>
+<span class="inline-flex items-center gap-space-xs px-space-sm py-1 rounded-lg bg-surface-container-high border border-outline-variant text-badge-label font-badge-label text-secondary shrink-0">
+<span class="material-symbols-outlined" data-icon="bookmark" style="font-size: 14px;">bookmark</span>
+<span class="font-code-sm text-code-sm">Scope: factory/line-1/temperature • Retained</span>
+</span>
+</div>
+<div class="flex items-center gap-space-md shrink-0">
+<!-- Segmented Navigation: Structured / Raw -->
+<div aria-label="Payload view mode" class="inline-flex p-0.5 rounded-lg bg-surface-container-low border border-outline-variant" role="tablist">
+<button aria-selected="true" class="px-space-md py-1 rounded-md text-control-label font-control-label bg-surface-container-highest text-on-surface transition-colors" id="btnStructured" role="tab" type="button">
+              Structured
+            </button>
+<button aria-selected="false" class="px-space-md py-1 rounded-md text-control-label font-control-label text-on-surface-variant hover:text-on-surface transition-colors" id="btnRaw" role="tab" type="button">
+              Raw
+            </button>
+</div>
+<!-- Primary Action Button -->
+<button class="inline-flex items-center gap-space-xs px-space-md py-1.5 rounded-lg bg-primary-container text-on-primary-fixed text-control-label font-control-label hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-secondary transition-all active:scale-[0.98]" id="copyComparisonBtn" type="button">
+<span class="material-symbols-outlined" data-icon="content_copy" style="font-size: 16px;">content_copy</span>
+<span>Copy comparison</span>
+</button>
+</div>
+</div>
+<!-- Diff Summary Strip -->
+<div class="px-space-lg py-space-sm border-b border-outline-variant bg-surface-container-low flex items-center justify-between shrink-0">
+<div class="flex items-center gap-space-sm">
+<span class="material-symbols-outlined text-primary" data-icon="difference" style="font-size: 16px;">difference</span>
+<span class="text-body-sm font-body-sm text-on-surface">1 field changed:</span>
+<code class="font-code-sm text-code-sm text-primary bg-surface-container-high px-space-sm py-0.5 rounded border border-outline-variant">temperature 23.1 → 23.7</code>
+</div>
+<span class="text-timestamp font-timestamp text-on-surface-variant">JSON • UTF-8</span>
+</div>
+<!-- Side-by-Side Comparison Grid -->
+<div class="flex-1 grid grid-cols-2 min-h-0 divide-x divide-outline-variant">
+<!-- Left Pane: Original -->
+<section aria-label="Original message" class="flex flex-col min-h-0 bg-surface-container">
+<!-- Pane Header -->
+<div class="px-space-lg py-space-sm border-b border-outline-variant bg-surface-container-low flex items-center justify-between shrink-0">
+<div class="flex items-center gap-space-md">
+<h2 class="text-pane-title font-pane-title text-on-surface">Original</h2>
+<span class="font-timestamp text-timestamp text-on-surface-variant">14:22:06.898</span>
+<span class="px-space-sm py-0.5 rounded bg-surface-container-high border border-outline-variant font-timestamp text-timestamp text-on-surface-variant">64 B</span>
+<span class="text-badge-label font-badge-label text-on-surface-variant">QoS 1 • Retained</span>
+</div>
+<button class="copy-pane-btn inline-flex items-center gap-space-xs px-space-sm py-1 rounded-lg bg-surface-container-high border border-outline-variant text-control-label font-control-label text-on-surface hover:bg-surface-container-highest focus:outline-none focus:ring-2 focus:ring-secondary transition-all active:scale-[0.98]" data-copy-target="original" type="button">
+<span class="material-symbols-outlined" data-icon="content_copy" style="font-size: 15px;">content_copy</span>
+<span>Copy</span>
+</button>
+</div>
+<!-- Monospace JSON Payload -->
+<div class="flex-1 overflow-auto p-space-md font-code-md text-code-md">
+<div class="space-y-0.5" id="originalStructured">
+<div class="flex items-center px-space-sm py-0.5 rounded">
+<span class="w-8 shrink-0 text-right pr-space-md text-on-surface-variant select-none font-timestamp text-timestamp">1</span>
+<span class="text-on-surface">{</span>
+</div>
+<div class="flex items-center px-space-sm py-0.5 rounded bg-error-container/30 border-l-2 border-error">
+<span class="w-8 shrink-0 text-right pr-space-md text-on-surface-variant select-none font-timestamp text-timestamp">2</span>
+<span class="text-error font-semibold mr-space-sm select-none">-</span>
+<span class="text-on-surface">  "temperature": <span class="text-error">23.1</span>,</span>
+</div>
+<div class="flex items-center px-space-sm py-0.5 rounded">
+<span class="w-8 shrink-0 text-right pr-space-md text-on-surface-variant select-none font-timestamp text-timestamp">3</span>
+<span class="mr-space-sm select-none"> </span>
+<span class="text-on-surface">  "unit": "°C",</span>
+</div>
+<div class="flex items-center px-space-sm py-0.5 rounded">
+<span class="w-8 shrink-0 text-right pr-space-md text-on-surface-variant select-none font-timestamp text-timestamp">4</span>
+<span class="mr-space-sm select-none"> </span>
+<span class="text-on-surface">  "sensorId": "temp-l1-04"</span>
+</div>
+<div class="flex items-center px-space-sm py-0.5 rounded">
+<span class="w-8 shrink-0 text-right pr-space-md text-on-surface-variant select-none font-timestamp text-timestamp">5</span>
+<span class="text-on-surface">}</span>
+</div>
+</div>
+<pre class="hidden text-on-surface whitespace-pre-wrap break-all leading-relaxed" id="originalRaw">{"temperature":23.1,"unit":"°C","sensorId":"temp-l1-04"}</pre>
+</div>
+</section>
+<!-- Right Pane: Comparison -->
+<section aria-label="Comparison message" class="flex flex-col min-h-0 bg-surface-container">
+<!-- Pane Header -->
+<div class="px-space-lg py-space-sm border-b border-outline-variant bg-surface-container-low flex items-center justify-between shrink-0">
+<div class="flex items-center gap-space-md">
+<h2 class="text-pane-title font-pane-title text-on-surface">Comparison</h2>
+<span class="font-timestamp text-timestamp text-on-surface-variant">14:22:08.412</span>
+<span class="px-space-sm py-0.5 rounded bg-surface-container-high border border-outline-variant font-timestamp text-timestamp text-on-surface-variant">64 B</span>
+<span class="text-badge-label font-badge-label text-on-surface-variant">QoS 1 • Retained</span>
+</div>
+<button class="copy-pane-btn inline-flex items-center gap-space-xs px-space-sm py-1 rounded-lg bg-surface-container-high border border-outline-variant text-control-label font-control-label text-on-surface hover:bg-surface-container-highest focus:outline-none focus:ring-2 focus:ring-secondary transition-all active:scale-[0.98]" data-copy-target="comparison" type="button">
+<span class="material-symbols-outlined" data-icon="content_copy" style="font-size: 15px;">content_copy</span>
+<span>Copy</span>
+</button>
+</div>
+<!-- Monospace JSON Payload -->
+<div class="flex-1 overflow-auto p-space-md font-code-md text-code-md">
+<div class="space-y-0.5" id="comparisonStructured">
+<div class="flex items-center px-space-sm py-0.5 rounded">
+<span class="w-8 shrink-0 text-right pr-space-md text-on-surface-variant select-none font-timestamp text-timestamp">1</span>
+<span class="text-on-surface">{</span>
+</div>
+<div class="flex items-center px-space-sm py-0.5 rounded bg-secondary-container/40 border-l-2 border-secondary">
+<span class="w-8 shrink-0 text-right pr-space-md text-on-surface-variant select-none font-timestamp text-timestamp">2</span>
+<span class="text-secondary font-semibold mr-space-sm select-none">+</span>
+<span class="text-on-surface">  "temperature": <span class="text-secondary">23.7</span>,</span>
+</div>
+<div class="flex items-center px-space-sm py-0.5 rounded">
+<span class="w-8 shrink-0 text-right pr-space-md text-on-surface-variant select-none font-timestamp text-timestamp">3</span>
+<span class="mr-space-sm select-none"> </span>
+<span class="text-on-surface">  "unit": "°C",</span>
+</div>
+<div class="flex items-center px-space-sm py-0.5 rounded">
+<span class="w-8 shrink-0 text-right pr-space-md text-on-surface-variant select-none font-timestamp text-timestamp">4</span>
+<span class="mr-space-sm select-none"> </span>
+<span class="text-on-surface">  "sensorId": "temp-l1-04"</span>
+</div>
+<div class="flex items-center px-space-sm py-0.5 rounded">
+<span class="w-8 shrink-0 text-right pr-space-md text-on-surface-variant select-none font-timestamp text-timestamp">5</span>
+<span class="text-on-surface">}</span>
+</div>
+</div>
+<pre class="hidden text-on-surface whitespace-pre-wrap break-all leading-relaxed" id="comparisonRaw">{"temperature":23.7,"unit":"°C","sensorId":"temp-l1-04"}</pre>
+</div>
+</section>
+</div>
+</main>
+</div>
+<!-- Footer Status Bar -->
+<footer class="bg-surface-container-lowest dark:bg-surface-container-lowest docked full-width bottom-0 shrink-0 border-t border-outline-variant dark:border-outline-variant flex justify-between items-center w-full px-space-lg py-space-xs">
+<div class="flex items-center gap-space-sm text-timestamp font-timestamp text-on-surface-variant dark:text-on-surface-variant">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary inline-block"></span>
+<span>Connected • Live capture • Sample rate</span>
+</div>
+<div class="text-timestamp font-timestamp text-secondary dark:text-secondary">
+      12.4 msg/s
+    </div>
+</footer>
+<script>
+    (function () {
+      const btnStructured = document.getElementById('btnStructured');
+      const btnRaw = document.getElementById('btnRaw');
+      const originalStructured = document.getElementById('originalStructured');
+      const originalRaw = document.getElementById('originalRaw');
+      const comparisonStructured = document.getElementById('comparisonStructured');
+      const comparisonRaw = document.getElementById('comparisonRaw');
+
+      function setMode(mode) {
+        const isStructured = mode === 'structured';
+        btnStructured.setAttribute('aria-selected', String(isStructured));
+        btnRaw.setAttribute('aria-selected', String(!isStructured));
+
+        if (isStructured) {
+          btnStructured.className = 'px-space-md py-1 rounded-md text-control-label font-control-label bg-surface-container-highest text-on-surface transition-colors';
+          btnRaw.className = 'px-space-md py-1 rounded-md text-control-label font-control-label text-on-surface-variant hover:text-on-surface transition-colors';
+          originalStructured.classList.remove('hidden');
+          comparisonStructured.classList.remove('hidden');
+          originalRaw.classList.add('hidden');
+          comparisonRaw.classList.add('hidden');
+        } else {
+          btnRaw.className = 'px-space-md py-1 rounded-md text-control-label font-control-label bg-surface-container-highest text-on-surface transition-colors';
+          btnStructured.className = 'px-space-md py-1 rounded-md text-control-label font-control-label text-on-surface-variant hover:text-on-surface transition-colors';
+          originalStructured.classList.add('hidden');
+          comparisonStructured.classList.add('hidden');
+          originalRaw.classList.remove('hidden');
+          comparisonRaw.classList.remove('hidden');
+        }
+      }
+
+      btnStructured.addEventListener('click', () => setMode('structured'));
+      btnRaw.addEventListener('click', () => setMode('raw'));
+
+      const topicFilter = document.getElementById('topicFilter');
+      const topicItems = document.querySelectorAll('.topic-item');
+      topicFilter.addEventListener('input', (e) => {
+        const q = e.target.value.trim().toLowerCase();
+        topicItems.forEach((item) => {
+          const name = item.getAttribute('data-topic').toLowerCase();
+          item.style.display = name.includes(q) ? 'flex' : 'none';
+        });
+      });
+
+      const payloads = {
+        original: '{\n  "temperature": 23.1,\n  "unit": "°C",\n  "sensorId": "temp-l1-04"\n}',
+        comparison: '{\n  "temperature": 23.7,\n  "unit": "°C",\n  "sensorId": "temp-l1-04"\n}',
+        diff: '1 field changed: temperature 23.1 -> 23.7\n\n--- Original (14:22:06.898)\n- "temperature": 23.1\n+++ Comparison (14:22:08.412)\n+ "temperature": 23.7'
+      };
+
+      function flashButton(btn, label) {
+        const span = btn.querySelector('span:last-child');
+        const prev = span.textContent;
+        span.textContent = label;
+        setTimeout(() => {
+          span.textContent = prev;
+        }, 1200);
+      }
+
+      document.getElementById('copyComparisonBtn').addEventListener('click', function () {
+        if (navigator.clipboard) navigator.clipboard.writeText(payloads.diff).catch(() => {});
+        flashButton(this, 'Copied');
+      });
+
+      document.querySelectorAll('.copy-pane-btn').forEach((btn) => {
+        btn.addEventListener('click', function () {
+          const target = this.getAttribute('data-copy-target');
+          if (navigator.clipboard && payloads[target]) {
+            navigator.clipboard.writeText(payloads[target]).catch(() => {});
+          }
+          flashButton(this, 'Copied');
+        });
+      });
+    })();
+  </script>
+</body></html>

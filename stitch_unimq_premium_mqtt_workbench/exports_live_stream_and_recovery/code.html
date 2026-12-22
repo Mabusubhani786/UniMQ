@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Exports — Live stream and recovery | UniMQ</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&amp;family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface": "#0b151a",
+            "tertiary-fixed": "#d8e4f2",
+            "tertiary-container": "#8c97a4",
+            "surface-container-high": "#212b31",
+            "on-tertiary-container": "#252f3a",
+            "surface-variant": "#2c363c",
+            "background": "#0b151a",
+            "inverse-primary": "#6e5b48",
+            "surface-tint": "#dcc2ab",
+            "primary-container": "#a9927d",
+            "surface-container-highest": "#2c363c",
+            "on-secondary": "#003546",
+            "surface-container": "#172126",
+            "on-primary-fixed-variant": "#554332",
+            "outline": "#9a8f86",
+            "surface-bright": "#313b40",
+            "on-primary": "#3d2d1d",
+            "primary-fixed-dim": "#dcc2ab",
+            "on-primary-container": "#3b2c1c",
+            "on-secondary-fixed-variant": "#1a4c5f",
+            "on-background": "#d9e4eb",
+            "primary-fixed": "#f9dec6",
+            "on-error": "#690005",
+            "on-tertiary": "#27313c",
+            "surface-container-low": "#131d22",
+            "primary": "#dcc2ab",
+            "secondary": "#9ecde4",
+            "tertiary-fixed-dim": "#bcc8d5",
+            "outline-variant": "#4e453e",
+            "error": "#ffb4ab",
+            "secondary-container": "#1d4f62",
+            "on-secondary-container": "#90bfd5",
+            "secondary-fixed-dim": "#9ecde4",
+            "secondary-fixed": "#bde9ff",
+            "surface-dim": "#0b151a",
+            "on-primary-fixed": "#26190a",
+            "tertiary": "#bcc8d5",
+            "on-surface": "#d9e4eb",
+            "on-secondary-fixed": "#001f2a",
+            "on-tertiary-fixed": "#121d27",
+            "inverse-on-surface": "#283237",
+            "on-error-container": "#ffdad6",
+            "error-container": "#93000a",
+            "surface-container-lowest": "#060f14",
+            "on-tertiary-fixed-variant": "#3d4853",
+            "on-surface-variant": "#d1c4ba",
+            "inverse-surface": "#d9e4eb"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-xs": "0.25rem",
+            "space-md": "0.75rem",
+            "gutter": "0.75rem",
+            "space-lg": "1rem",
+            "space-sm": "0.5rem",
+            "margin": "1rem",
+            "space-xl": "1.5rem"
+          },
+          "fontFamily": {
+            "code-md": ["Geist Mono"],
+            "body-md": ["Inter"],
+            "badge-label": ["Inter"],
+            "control-label": ["Inter"],
+            "pane-title": ["Inter"],
+            "code-sm": ["Geist Mono"],
+            "section-heading": ["Inter"],
+            "timestamp": ["Geist Mono"],
+            "body-sm": ["Inter"],
+            "page-title": ["Inter"]
+          },
+          "fontSize": {
+            "code-md": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "badge-label": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "control-label": ["14px", { "lineHeight": "20px", "fontWeight": "500" }],
+            "pane-title": ["16px", { "lineHeight": "24px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "code-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+            "section-heading": ["14px", { "lineHeight": "20px", "fontWeight": "600" }],
+            "timestamp": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+            "body-sm": ["13px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "page-title": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 20;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body-md text-body-md antialiased h-screen flex flex-col overflow-hidden select-none">
+<!-- TopNavBar (52px) -->
+<header class="bg-surface-container-low dark:bg-surface-container-low border-b border-outline-variant dark:border-outline-variant h-[52px] shrink-0 flex justify-between items-center w-full px-space-lg">
+<div class="flex items-center gap-space-lg">
+<!-- Brand Mark -->
+<div class="flex items-center gap-space-sm">
+<span class="w-6 h-6 rounded bg-primary-container text-on-primary-fixed flex items-center justify-center font-code-sm text-code-sm font-semibold">U</span>
+<span class="text-pane-title font-pane-title text-on-surface dark:text-on-surface">UniMQ</span>
+</div>
+<span class="h-4 w-px bg-outline-variant"></span>
+<!-- Workspace Selector -->
+<button class="flex items-center gap-space-xs px-space-sm py-space-xs rounded-lg text-control-label font-control-label text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all duration-150" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="workspaces">workspaces</span>
+<span>Factory Lab</span>
+<span class="material-symbols-outlined text-[16px]" data-icon="expand_more">expand_more</span>
+</button>
+<!-- Current Broker -->
+<div class="hidden md:flex items-center gap-space-xs text-body-sm font-body-sm text-on-surface-variant">
+<span class="material-symbols-outlined text-[16px]" data-icon="dns">dns</span>
+<span class="font-code-sm text-code-sm">Factory broker at mqtt.example.test</span>
+</div>
+</div>
+<!-- Trailing Primary Action / Status Badge -->
+<div class="flex items-center gap-space-sm">
+<div class="inline-flex items-center gap-space-xs px-space-sm py-space-xs rounded-lg bg-surface-container-high border border-outline-variant text-secondary text-badge-label font-badge-label">
+<span class="w-2 h-2 rounded-full bg-secondary"></span>
+<span>Connected</span>
+</div>
+</div>
+</header>
+<!-- Main Shell Body -->
+<div class="flex flex-1 min-h-0 overflow-hidden">
+<!-- SideNavBar (56px) -->
+<aside class="bg-surface-container-low dark:bg-surface-container-low border-r border-outline-variant dark:border-outline-variant w-[56px] shrink-0 h-full flex flex-col items-center py-space-sm gap-space-xs">
+<a class="w-full py-space-sm flex flex-col items-center justify-center gap-1 text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150" href="#" title="Connections">
+<span class="material-symbols-outlined text-[20px]" data-icon="cable">cable</span>
+<span class="text-[10px] leading-none font-badge-label truncate max-w-[48px]">Connect</span>
+</a>
+<a class="w-full py-space-sm flex flex-col items-center justify-center gap-1 text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150" href="#" title="Workbench">
+<span class="material-symbols-outlined text-[20px]" data-icon="terminal">terminal</span>
+<span class="text-[10px] leading-none font-badge-label truncate max-w-[48px]">Work</span>
+</a>
+<a class="w-full py-space-sm flex flex-col items-center justify-center gap-1 text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150" href="#" title="History &amp; Search">
+<span class="material-symbols-outlined text-[20px]" data-icon="manage_search">manage_search</span>
+<span class="text-[10px] leading-none font-badge-label truncate max-w-[48px]">History</span>
+</a>
+<!-- Active Tab: Exports -->
+<a aria-current="page" class="w-full py-space-sm flex flex-col items-center justify-center gap-1 text-primary dark:text-primary border-l-2 border-primary dark:border-primary bg-surface-container-high/50 transition-all duration-150" href="#" title="Exports">
+<span class="material-symbols-outlined text-[20px]" data-icon="download">download</span>
+<span class="text-[10px] leading-none font-badge-label truncate max-w-[48px]">Exports</span>
+</a>
+<a class="w-full py-space-sm flex flex-col items-center justify-center gap-1 text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150" href="#" title="Diagnostics">
+<span class="material-symbols-outlined text-[20px]" data-icon="monitoring">monitoring</span>
+<span class="text-[10px] leading-none font-badge-label truncate max-w-[48px]">Diag</span>
+</a>
+<a class="mt-auto w-full py-space-sm flex flex-col items-center justify-center gap-1 text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150" href="#" title="Settings">
+<span class="material-symbols-outlined text-[20px]" data-icon="settings">settings</span>
+<span class="text-[10px] leading-none font-badge-label truncate max-w-[48px]">Settings</span>
+</a>
+</aside>
+<!-- Main Work Surface -->
+<main class="flex-1 bg-surface overflow-y-auto flex flex-col">
+<div class="p-space-xl flex flex-col gap-space-lg max-w-[1440px] w-full">
+<!-- Page Header -->
+<div class="flex flex-wrap items-center justify-between gap-space-md">
+<h1 class="text-page-title font-page-title text-on-surface">Exports — Live stream and recovery</h1>
+<button class="inline-flex items-center gap-space-sm px-space-md py-space-sm rounded-lg bg-primary-container text-on-primary-fixed text-control-label font-control-label hover:bg-primary focus:outline-none focus:ring-2 focus:ring-secondary transition-colors duration-150" id="new-export-btn" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="add">add</span>
+<span>New export</span>
+</button>
+</div>
+<!-- Contextual Persistent Alert Banner -->
+<div class="bg-surface-container border border-error/50 rounded-lg px-space-lg py-space-md flex flex-wrap items-center justify-between gap-space-md" role="alert">
+<div class="flex items-start sm:items-center gap-space-md">
+<span class="material-symbols-outlined text-error text-[20px] shrink-0" data-icon="error">error</span>
+<div class="flex flex-col sm:flex-row sm:items-center gap-space-xs sm:gap-space-sm">
+<span class="text-section-heading font-section-heading text-error">Disk full · Export stopped</span>
+<span class="text-body-sm font-body-sm text-on-surface-variant">
+                Stream <span class="font-code-sm text-code-sm text-on-surface">all-lines-telemetry.ndjson</span> halted after 124 write failures. 48,190 records are preserved on disk.
+              </span>
+</div>
+</div>
+<button class="inline-flex items-center gap-space-xs px-space-md py-space-xs rounded-lg bg-error-container/60 border border-error/40 text-on-error-container text-control-label font-control-label hover:bg-error-container transition-colors duration-150 shrink-0" onclick="highlightInterruptedRow()" type="button">
+<span>Review recovery</span>
+<span class="material-symbols-outlined text-[16px]" data-icon="arrow_forward">arrow_forward</span>
+</button>
+</div>
+<!-- Exports Table Container -->
+<div class="bg-surface-container border border-outline-variant rounded-lg overflow-hidden">
+<div class="overflow-x-auto">
+<table class="w-full text-left border-collapse">
+<thead>
+<tr class="bg-surface-container-low border-b border-outline-variant text-badge-label font-badge-label text-on-surface-variant">
+<th class="py-space-sm px-space-md font-medium whitespace-nowrap">Broker scope</th>
+<th class="py-space-sm px-space-md font-medium whitespace-nowrap">Source</th>
+<th class="py-space-sm px-space-md font-medium whitespace-nowrap">Format</th>
+<th class="py-space-sm px-space-md font-medium whitespace-nowrap">Destination name</th>
+<th class="py-space-sm px-space-md font-medium whitespace-nowrap">Status</th>
+<th class="py-space-sm px-space-md font-medium whitespace-nowrap">Written records / bytes</th>
+<th class="py-space-sm px-space-md font-medium whitespace-nowrap">Last update</th>
+<th class="py-space-sm px-space-md font-medium text-right whitespace-nowrap">Actions</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-outline-variant/60 text-body-sm font-body-sm">
+<!-- Row 1: Live NDJSON export -->
+<tr class="hover:bg-surface-container-high/50 transition-colors duration-150">
+<td class="py-space-md px-space-md text-on-surface whitespace-nowrap">Factory broker</td>
+<td class="py-space-md px-space-md font-code-sm text-code-sm text-on-surface whitespace-nowrap">factory/line-1/temperature</td>
+<td class="py-space-md px-space-md font-code-sm text-code-sm text-on-surface-variant whitespace-nowrap">NDJSON</td>
+<td class="py-space-md px-space-md font-code-sm text-code-sm text-on-surface whitespace-nowrap">line1-temp-live.ndjson</td>
+<td class="py-space-md px-space-md whitespace-nowrap">
+<span class="inline-flex items-center gap-space-xs px-space-sm py-space-xs rounded-lg bg-secondary-container/40 text-secondary text-badge-label font-badge-label">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+<span>Live</span>
+</span>
+</td>
+<td class="py-space-md px-space-md font-code-sm text-code-sm text-on-surface whitespace-nowrap">14,820 records · 1.8 MB</td>
+<td class="py-space-md px-space-md font-timestamp text-timestamp text-on-surface-variant whitespace-nowrap">14:22:08</td>
+<td class="py-space-md px-space-md text-right whitespace-nowrap">
+<button class="inline-flex items-center gap-space-xs px-space-sm py-space-xs rounded-lg bg-surface-container-high border border-outline-variant text-on-surface text-badge-label font-badge-label hover:bg-surface-variant transition-colors duration-150" onclick="toggleStreamState(this)" type="button">
+<span class="material-symbols-outlined text-[16px]" data-icon="stop_circle">stop_circle</span>
+<span>Stop</span>
+</button>
+</td>
+</tr>
+<!-- Row 2: Completed JSON snapshot -->
+<tr class="hover:bg-surface-container-high/50 transition-colors duration-150">
+<td class="py-space-md px-space-md text-on-surface whitespace-nowrap">Factory broker</td>
+<td class="py-space-md px-space-md font-code-sm text-code-sm text-on-surface whitespace-nowrap">factory/line-1/#</td>
+<td class="py-space-md px-space-md font-code-sm text-code-sm text-on-surface-variant whitespace-nowrap">JSON</td>
+<td class="py-space-md px-space-md font-code-sm text-code-sm text-on-surface whitespace-nowrap">line1-snapshot-1200.json</td>
+<td class="py-space-md px-space-md whitespace-nowrap">
+<span class="inline-flex items-center gap-space-xs px-space-sm py-space-xs rounded-lg bg-surface-container-high text-on-surface-variant text-badge-label font-badge-label">
+<span class="material-symbols-outlined text-[14px]" data-icon="check_circle">check_circle</span>
+<span>Completed</span>
+</span>
+</td>
+<td class="py-space-md px-space-md font-code-sm text-code-sm text-on-surface whitespace-nowrap">2,480 records · 312 KB</td>
+<td class="py-space-md px-space-md font-timestamp text-timestamp text-on-surface-variant whitespace-nowrap">12:00:04</td>
+<td class="py-space-md px-space-md text-right whitespace-nowrap">
+<div class="inline-flex items-center gap-space-xs">
+<button class="inline-flex items-center gap-space-xs px-space-sm py-space-xs rounded-lg bg-surface-container-high border border-outline-variant text-on-surface text-badge-label font-badge-label hover:bg-surface-variant transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-[16px]" data-icon="open_in_new">open_in_new</span>
+<span>Open</span>
+</button>
+<button class="inline-flex items-center gap-space-xs px-space-sm py-space-xs rounded-lg bg-transparent border border-outline-variant text-on-surface-variant text-badge-label font-badge-label hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" onclick="copyPath(this, 'line1-snapshot-1200.json')" type="button">
+<span class="material-symbols-outlined text-[16px]" data-icon="content_copy">content_copy</span>
+<span>Copy path</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 3: Interrupted stream -->
+<tr class="bg-error-container/10 hover:bg-error-container/20 transition-colors duration-150" id="interrupted-row">
+<td class="py-space-md px-space-md text-on-surface whitespace-nowrap">Factory broker</td>
+<td class="py-space-md px-space-md font-code-sm text-code-sm text-on-surface whitespace-nowrap">factory/+/telemetry</td>
+<td class="py-space-md px-space-md font-code-sm text-code-sm text-on-surface-variant whitespace-nowrap">NDJSON</td>
+<td class="py-space-md px-space-md font-code-sm text-code-sm text-on-surface whitespace-nowrap">all-lines-telemetry.ndjson</td>
+<td class="py-space-md px-space-md whitespace-nowrap">
+<span class="inline-flex items-center gap-space-xs px-space-sm py-space-xs rounded-lg bg-error-container/50 text-error text-badge-label font-badge-label">
+<span class="material-symbols-outlined text-[14px]" data-icon="warning">warning</span>
+<span>Disk full · Export stopped</span>
+</span>
+</td>
+<td class="py-space-md px-space-md font-code-sm text-code-sm text-on-surface whitespace-nowrap">48,190 written · 124 failed · 6.2 MB</td>
+<td class="py-space-md px-space-md font-timestamp text-timestamp text-on-surface-variant whitespace-nowrap">13:45:19</td>
+<td class="py-space-md px-space-md text-right whitespace-nowrap">
+<button class="inline-flex items-center gap-space-xs px-space-sm py-space-xs rounded-lg bg-error-container/60 border border-error/40 text-on-error-container text-badge-label font-badge-label hover:bg-error-container transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-[16px]" data-icon="build">build</span>
+<span>Review recovery</span>
+</button>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+</main>
+</div>
+<!-- Footer -->
+<footer class="bg-surface-container-lowest dark:bg-surface-container-lowest border-t border-outline-variant dark:border-outline-variant shrink-0 flex justify-between items-center w-full px-space-lg py-space-xs">
+<div class="flex items-center gap-space-sm text-timestamp font-timestamp text-on-surface-variant dark:text-on-surface-variant">
+<span class="text-secondary dark:text-secondary">Connected</span>
+<span>•</span>
+<span>Live capture</span>
+<span>•</span>
+<span>Sample rate</span>
+</div>
+<div class="text-timestamp font-timestamp text-on-surface-variant">
+      UniMQ v2.4.0
+    </div>
+</footer>
+<script>
+    function copyPath(btn, filename) {
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText('/var/lib/unimq/exports/' + filename).catch(() => {});
+      }
+      const label = btn.querySelector('span:last-child');
+      const original = label.textContent;
+      label.textContent = 'Copied';
+      setTimeout(() => {
+        label.textContent = original;
+      }, 1500);
+    }
+
+    function toggleStreamState(btn) {
+      const label = btn.querySelector('span:last-child');
+      if (label.textContent === 'Stop') {
+        label.textContent = 'Stopped';
+        btn.disabled = true;
+        btn.classList.add('opacity-60', 'cursor-not-allowed');
+      }
+    }
+
+    function highlightInterruptedRow() {
+      const row = document.getElementById('interrupted-row');
+      if (row) {
+        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        row.classList.add('ring-1', 'ring-inset', 'ring-error');
+        setTimeout(() => {
+          row.classList.remove('ring-1', 'ring-inset', 'ring-error');
+        }, 1200);
+      }
+    }
+  </script>
+</body></html>

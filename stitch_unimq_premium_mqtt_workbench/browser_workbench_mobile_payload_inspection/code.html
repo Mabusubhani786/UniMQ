@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Browser Workbench — Mobile payload inspection | UniMQ</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-tertiary-fixed-variant": "#3d4853",
+            "on-error": "#690005",
+            "surface-tint": "#dcc2ab",
+            "surface-container-highest": "#2c363c",
+            "inverse-primary": "#6e5b48",
+            "on-secondary-fixed": "#001f2a",
+            "on-secondary-container": "#90bfd5",
+            "surface-dim": "#0b151a",
+            "tertiary": "#bcc8d5",
+            "surface-variant": "#2c363c",
+            "error": "#ffb4ab",
+            "primary-fixed-dim": "#dcc2ab",
+            "on-secondary": "#003546",
+            "secondary-fixed-dim": "#9ecde4",
+            "primary-fixed": "#f9dec6",
+            "primary": "#dcc2ab",
+            "secondary": "#9ecde4",
+            "on-primary-fixed": "#26190a",
+            "on-error-container": "#ffdad6",
+            "surface-container": "#172126",
+            "surface-container-high": "#212b31",
+            "primary-container": "#a9927d",
+            "inverse-surface": "#d9e4eb",
+            "on-surface": "#d9e4eb",
+            "tertiary-fixed-dim": "#bcc8d5",
+            "surface": "#0b151a",
+            "error-container": "#93000a",
+            "on-surface-variant": "#d1c4ba",
+            "outline": "#9a8f86",
+            "outline-variant": "#4e453e",
+            "on-background": "#d9e4eb",
+            "secondary-container": "#1d4f62",
+            "tertiary-fixed": "#d8e4f2",
+            "surface-bright": "#313b40",
+            "on-primary": "#3d2d1d",
+            "surface-container-low": "#131d22",
+            "on-tertiary-fixed": "#121d27",
+            "on-primary-container": "#3b2c1c",
+            "on-tertiary": "#27313c",
+            "background": "#0b151a",
+            "inverse-on-surface": "#283237",
+            "on-tertiary-container": "#252f3a",
+            "on-primary-fixed-variant": "#554332",
+            "surface-container-lowest": "#060f14",
+            "tertiary-container": "#8c97a4",
+            "secondary-fixed": "#bde9ff",
+            "on-secondary-fixed-variant": "#1a4c5f"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-lg": "1rem",
+            "space-xl": "1.5rem",
+            "space-sm": "0.5rem",
+            "space-xs": "0.25rem",
+            "space-md": "0.75rem",
+            "gutter": "0.75rem",
+            "margin": "1rem"
+          },
+          "fontFamily": {
+            "page-title": [
+              "Inter"
+            ],
+            "control-label": [
+              "Inter"
+            ],
+            "timestamp": [
+              "Geist Mono"
+            ],
+            "code-sm": [
+              "Geist Mono"
+            ],
+            "badge-label": [
+              "Inter"
+            ],
+            "pane-title": [
+              "Inter"
+            ],
+            "section-heading": [
+              "Inter"
+            ],
+            "code-md": [
+              "Geist Mono"
+            ],
+            "body-md": [
+              "Inter"
+            ],
+            "body-sm": [
+              "Inter"
+            ]
+          },
+          "fontSize": {
+            "page-title": [
+              "24px",
+              {
+                "lineHeight": "32px",
+                "letterSpacing": "-0.02em",
+                "fontWeight": "600"
+              }
+            ],
+            "control-label": [
+              "14px",
+              {
+                "lineHeight": "20px",
+                "fontWeight": "500"
+              }
+            ],
+            "timestamp": [
+              "12px",
+              {
+                "lineHeight": "16px",
+                "fontWeight": "400"
+              }
+            ],
+            "code-sm": [
+              "12px",
+              {
+                "lineHeight": "16px",
+                "fontWeight": "400"
+              }
+            ],
+            "badge-label": [
+              "12px",
+              {
+                "lineHeight": "16px",
+                "fontWeight": "500"
+              }
+            ],
+            "pane-title": [
+              "16px",
+              {
+                "lineHeight": "24px",
+                "letterSpacing": "-0.01em",
+                "fontWeight": "600"
+              }
+            ],
+            "section-heading": [
+              "14px",
+              {
+                "lineHeight": "20px",
+                "fontWeight": "600"
+              }
+            ],
+            "code-md": [
+              "13px",
+              {
+                "lineHeight": "20px",
+                "fontWeight": "400"
+              }
+            ],
+            "body-md": [
+              "14px",
+              {
+                "lineHeight": "20px",
+                "fontWeight": "400"
+              }
+            ],
+            "body-sm": [
+              "13px",
+              {
+                "lineHeight": "18px",
+                "fontWeight": "400"
+              }
+            ]
+          }
+        },
+      },
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-surface-container-lowest text-on-surface antialiased selection:bg-secondary-container selection:text-on-surface overflow-x-hidden">
+<div class="max-w-[390px] w-full mx-auto min-h-screen flex flex-col bg-surface border-x border-outline-variant">
+<!-- 1. Slim mobile header -->
+<header class="sticky top-0 z-20 bg-surface-container-low border-b border-outline-variant px-space-md h-[52px] flex items-center justify-between gap-space-sm">
+<button class="inline-flex items-center gap-space-xs px-space-sm py-space-xs rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface focus:outline-none focus:ring-2 focus:ring-secondary transition-colors duration-150 active:scale-98" type="button">
+<span class="material-symbols-outlined text-[18px]">chevron_left</span>
+<span class="font-control-label text-control-label">Back</span>
+</button>
+<div class="flex flex-col items-center justify-center min-w-0">
+<h1 class="font-pane-title text-pane-title text-on-surface truncate">Factory broker</h1>
+<div class="flex items-center gap-space-xs">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary inline-block"></span>
+<span class="font-badge-label text-badge-label text-secondary">Connected • WSS</span>
+</div>
+</div>
+<button class="inline-flex items-center gap-space-xs px-space-sm py-space-xs rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface focus:outline-none focus:ring-2 focus:ring-secondary transition-colors duration-150 active:scale-98" type="button">
+<span class="material-symbols-outlined text-[18px]">menu</span>
+<span class="font-control-label text-control-label">Menu</span>
+</button>
+</header>
+<!-- 2. Context & status bar -->
+<section class="bg-surface-container-low border-b border-outline-variant px-space-lg py-space-sm flex flex-col gap-space-sm">
+<nav aria-label="Breadcrumb" class="font-body-sm text-body-sm text-on-surface-variant truncate">
+        Topics → Messages → <span class="text-on-surface font-medium">Payload</span>
+</nav>
+<div class="flex items-center flex-wrap gap-space-sm">
+<span class="inline-flex items-center gap-space-xs px-space-sm py-space-xs rounded-lg bg-surface-container text-secondary border border-outline-variant font-badge-label text-badge-label">
+<span class="material-symbols-outlined text-[14px]">lock</span>
+<span>WSS</span>
+</span>
+<span class="inline-flex items-center gap-space-xs px-space-sm py-space-xs rounded-lg bg-surface-container text-secondary border border-outline-variant font-badge-label text-badge-label">
+<span class="material-symbols-outlined text-[14px]">history</span>
+<span>Session history</span>
+</span>
+</div>
+</section>
+<!-- 3. Full-width payload view -->
+<main class="flex-1 bg-surface p-space-lg flex flex-col gap-space-md">
+<!-- Metadata card -->
+<section class="bg-surface-container border border-outline-variant rounded-lg p-space-md flex flex-col gap-space-sm">
+<div class="flex items-start justify-between gap-space-sm">
+<div class="min-w-0 flex-1">
+<div class="font-badge-label text-badge-label text-on-surface-variant mb-space-xs">Topic</div>
+<div class="font-code-md text-code-md text-on-surface break-all">factory/line-1/temperature</div>
+</div>
+</div>
+<div class="border-t border-outline-variant pt-space-sm flex flex-col gap-space-xs">
+<div class="flex items-center justify-between gap-space-sm">
+<span class="font-badge-label text-badge-label text-on-surface-variant">Timestamp</span>
+<span class="font-timestamp text-timestamp text-on-surface">2025-02-24 14:22:08.412 UTC</span>
+</div>
+<div class="flex items-center justify-between gap-space-sm pt-space-xs">
+<span class="inline-flex items-center px-space-sm py-space-xs rounded-lg bg-surface-container-low border border-outline-variant font-badge-label text-badge-label text-on-surface">64 B</span>
+<span class="font-badge-label text-badge-label text-on-surface-variant">QoS 1 • Retained</span>
+</div>
+</div>
+</section>
+<!-- Segmented tabs -->
+<div aria-label="Payload format" class="grid grid-cols-2 bg-surface-container-low border border-outline-variant rounded-lg p-space-xs gap-space-xs" role="tablist">
+<button aria-selected="true" class="px-space-md py-space-sm rounded-lg bg-surface-container-high text-on-surface font-control-label text-control-label text-center focus:outline-none focus:ring-2 focus:ring-secondary transition-colors duration-150" id="tab-structured" role="tab" type="button">
+          Structured
+        </button>
+<button aria-selected="false" class="px-space-md py-space-sm rounded-lg text-on-surface-variant hover:text-on-surface font-control-label text-control-label text-center focus:outline-none focus:ring-2 focus:ring-secondary transition-colors duration-150" id="tab-raw" role="tab" type="button">
+          Raw
+        </button>
+</div>
+<!-- JSON payload code block -->
+<section class="bg-surface-container-lowest border border-outline-variant rounded-lg p-space-md flex-1 flex flex-col">
+<div class="flex items-center justify-between pb-space-sm mb-space-sm border-b border-outline-variant">
+<span class="font-badge-label text-badge-label text-on-surface-variant">Payload</span>
+<span class="font-code-sm text-code-sm text-secondary" id="format-label">application/json</span>
+</div>
+<pre class="font-code-md text-code-md text-on-surface whitespace-pre-wrap break-words m-0" id="payload-content">{
+  "temperature": 23.7,
+  "unit": "°C",
+  "sensorId": "temp-l1-04"
+}</pre>
+</section>
+</main>
+<!-- 4. Bottom action bar -->
+<footer class="sticky bottom-0 z-20 bg-surface-container-low border-t border-outline-variant p-space-lg">
+<button class="w-full h-[44px] rounded-lg bg-primary-container text-on-primary-fixed font-control-label text-control-label inline-flex items-center justify-center gap-space-sm hover:opacity-95 focus:outline-none focus:ring-2 focus:ring-secondary transition-all duration-150 active:scale-98" id="copy-button" type="button">
+<span class="material-symbols-outlined text-[18px]" id="copy-icon">content_copy</span>
+<span id="copy-label">Copy</span>
+</button>
+</footer>
+</div>
+<script>
+    (function () {
+      const structuredPayload = `{
+  "temperature": 23.7,
+  "unit": "°C",
+  "sensorId": "temp-l1-04"
+}`;
+      const rawPayload = `{"temperature":23.7,"unit":"°C","sensorId":"temp-l1-04"}`;
+
+      const tabStructured = document.getElementById('tab-structured');
+      const tabRaw = document.getElementById('tab-raw');
+      const payloadContent = document.getElementById('payload-content');
+      const formatLabel = document.getElementById('format-label');
+      const copyButton = document.getElementById('copy-button');
+      const copyIcon = document.getElementById('copy-icon');
+      const copyLabel = document.getElementById('copy-label');
+
+      let currentMode = 'structured';
+
+      function setMode(mode) {
+        currentMode = mode;
+        if (mode === 'structured') {
+          tabStructured.setAttribute('aria-selected', 'true');
+          tabRaw.setAttribute('aria-selected', 'false');
+          tabStructured.className = 'px-space-md py-space-sm rounded-lg bg-surface-container-high text-on-surface font-control-label text-control-label text-center focus:outline-none focus:ring-2 focus:ring-secondary transition-colors duration-150';
+          tabRaw.className = 'px-space-md py-space-sm rounded-lg text-on-surface-variant hover:text-on-surface font-control-label text-control-label text-center focus:outline-none focus:ring-2 focus:ring-secondary transition-colors duration-150';
+          payloadContent.textContent = structuredPayload;
+          formatLabel.textContent = 'application/json';
+        } else {
+          tabStructured.setAttribute('aria-selected', 'false');
+          tabRaw.setAttribute('aria-selected', 'true');
+          tabRaw.className = 'px-space-md py-space-sm rounded-lg bg-surface-container-high text-on-surface font-control-label text-control-label text-center focus:outline-none focus:ring-2 focus:ring-secondary transition-colors duration-150';
+          tabStructured.className = 'px-space-md py-space-sm rounded-lg text-on-surface-variant hover:text-on-surface font-control-label text-control-label text-center focus:outline-none focus:ring-2 focus:ring-secondary transition-colors duration-150';
+          payloadContent.textContent = rawPayload;
+          formatLabel.textContent = 'raw/utf-8';
+        }
+      }
+
+      tabStructured.addEventListener('click', () => setMode('structured'));
+      tabRaw.addEventListener('click', () => setMode('raw'));
+
+      copyButton.addEventListener('click', async () => {
+        const textToCopy = currentMode === 'structured' ? structuredPayload : rawPayload;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(textToCopy);
+          }
+        } catch (err) {
+          // Clipboard fallback ignored in restricted contexts
+        }
+        copyIcon.textContent = 'check';
+        copyLabel.textContent = 'Copied';
+        setTimeout(() => {
+          copyIcon.textContent = 'content_copy';
+          copyLabel.textContent = 'Copy';
+        }, 1500);
+      });
+    })();
+  </script>
+</body></html>

@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>UniMQ — Publish — Review replay draft</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&amp;family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "background": "#0b151a",
+            "secondary-fixed": "#bde9ff",
+            "on-secondary": "#003546",
+            "on-tertiary-fixed": "#121d27",
+            "surface-dim": "#0b151a",
+            "primary-fixed": "#f9dec6",
+            "on-tertiary-container": "#252f3a",
+            "error": "#ffb4ab",
+            "on-surface-variant": "#d1c4ba",
+            "surface-container-lowest": "#060f14",
+            "on-primary-container": "#3b2c1c",
+            "on-tertiary": "#27313c",
+            "outline-variant": "#4e453e",
+            "surface-bright": "#313b40",
+            "secondary-fixed-dim": "#9ecde4",
+            "on-error": "#690005",
+            "inverse-primary": "#6e5b48",
+            "on-background": "#d9e4eb",
+            "error-container": "#93000a",
+            "secondary-container": "#1d4f62",
+            "primary-fixed-dim": "#dcc2ab",
+            "on-primary-fixed": "#26190a",
+            "tertiary-fixed-dim": "#bcc8d5",
+            "surface-container": "#172126",
+            "on-error-container": "#ffdad6",
+            "surface-container-low": "#131d22",
+            "primary": "#dcc2ab",
+            "on-secondary-fixed-variant": "#1a4c5f",
+            "tertiary-fixed": "#d8e4f2",
+            "on-surface": "#d9e4eb",
+            "on-secondary-fixed": "#001f2a",
+            "secondary": "#9ecde4",
+            "surface-variant": "#2c363c",
+            "surface": "#0b151a",
+            "on-primary": "#3d2d1d",
+            "inverse-on-surface": "#283237",
+            "outline": "#9a8f86",
+            "on-tertiary-fixed-variant": "#3d4853",
+            "tertiary": "#bcc8d5",
+            "primary-container": "#a9927d",
+            "surface-tint": "#dcc2ab",
+            "on-primary-fixed-variant": "#554332",
+            "surface-container-highest": "#2c363c",
+            "on-secondary-container": "#90bfd5",
+            "inverse-surface": "#d9e4eb",
+            "surface-container-high": "#212b31",
+            "tertiary-container": "#8c97a4"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-lg": "1rem",
+            "margin": "1rem",
+            "space-xs": "0.25rem",
+            "space-xl": "1.5rem",
+            "gutter": "0.75rem",
+            "space-sm": "0.5rem",
+            "space-md": "0.75rem"
+          },
+          "fontFamily": {
+            "badge-label": [
+              "Inter"
+            ],
+            "timestamp": [
+              "Geist Mono"
+            ],
+            "body-md": [
+              "Inter"
+            ],
+            "code-md": [
+              "Geist Mono"
+            ],
+            "page-title": [
+              "Inter"
+            ],
+            "control-label": [
+              "Inter"
+            ],
+            "pane-title": [
+              "Inter"
+            ],
+            "section-heading": [
+              "Inter"
+            ],
+            "code-sm": [
+              "Geist Mono"
+            ],
+            "body-sm": [
+              "Inter"
+            ]
+          },
+          "fontSize": {
+            "badge-label": [
+              "12px",
+              {
+                "lineHeight": "16px",
+                "fontWeight": "500"
+              }
+            ],
+            "timestamp": [
+              "12px",
+              {
+                "lineHeight": "16px",
+                "fontWeight": "400"
+              }
+            ],
+            "body-md": [
+              "14px",
+              {
+                "lineHeight": "20px",
+                "fontWeight": "400"
+              }
+            ],
+            "code-md": [
+              "13px",
+              {
+                "lineHeight": "20px",
+                "fontWeight": "400"
+              }
+            ],
+            "page-title": [
+              "24px",
+              {
+                "lineHeight": "32px",
+                "letterSpacing": "-0.02em",
+                "fontWeight": "600"
+              }
+            ],
+            "control-label": [
+              "14px",
+              {
+                "lineHeight": "20px",
+                "fontWeight": "500"
+              }
+            ],
+            "pane-title": [
+              "16px",
+              {
+                "lineHeight": "24px",
+                "letterSpacing": "-0.01em",
+                "fontWeight": "600"
+              }
+            ],
+            "section-heading": [
+              "14px",
+              {
+                "lineHeight": "20px",
+                "fontWeight": "600"
+              }
+            ],
+            "code-sm": [
+              "12px",
+              {
+                "lineHeight": "16px",
+                "fontWeight": "400"
+              }
+            ],
+            "body-sm": [
+              "13px",
+              {
+                "lineHeight": "18px",
+                "fontWeight": "400"
+              }
+            ]
+          }
+        },
+      },
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 20;
+      font-size: 20px;
+      line-height: 1;
+      user-select: none;
+    }
+    .icon-sm {
+      font-size: 16px;
+    }
+    .icon-xs {
+      font-size: 14px;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0b151a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2c363c;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #4e453e;
+    }
+  </style>
+</head>
+<body class="bg-background text-on-background font-body-md text-body-md h-screen w-screen overflow-hidden flex flex-col select-none">
+<!-- TopNavBar (52px) -->
+<header class="bg-surface-container-low dark:bg-surface-container-low border-b border-outline-variant dark:border-outline-variant h-[52px] shrink-0 flex justify-between items-center w-full px-space-lg">
+<div class="flex items-center gap-space-lg">
+<div class="flex items-center gap-space-sm">
+<span class="material-symbols-outlined text-primary" data-icon="hub">hub</span>
+<span class="text-pane-title font-pane-title text-on-surface dark:text-on-surface">UniMQ</span>
+</div>
+<div class="h-4 w-px bg-outline-variant"></div>
+<button class="flex items-center gap-space-xs px-space-sm py-space-xs rounded bg-surface-container hover:bg-surface-container-high text-on-surface text-control-label font-control-label border border-outline-variant transition-all duration-150 active:scale-[0.98]" type="button">
+<span>Factory Lab</span>
+<span class="material-symbols-outlined icon-sm text-on-surface-variant" data-icon="expand_more">expand_more</span>
+</button>
+<div class="flex items-center gap-space-xs text-body-sm font-body-sm text-on-surface-variant">
+<span>Factory broker at</span>
+<span class="font-code-sm text-code-sm text-on-surface">mqtt.example.test</span>
+</div>
+</div>
+<div class="flex items-center gap-space-md">
+<div class="flex items-center gap-space-xs px-space-sm py-space-xs rounded-lg bg-surface-container-high text-secondary text-badge-label font-badge-label border border-outline-variant">
+<span class="material-symbols-outlined icon-xs text-secondary" data-icon="fiber_manual_record" style="font-variation-settings: 'FILL' 1;">fiber_manual_record</span>
+<span>Connected</span>
+</div>
+</div>
+</header>
+<!-- Main Shell Body -->
+<div class="flex-1 flex min-h-0 overflow-hidden">
+<!-- SideNavBar (56px) -->
+<nav aria-label="Primary Navigation" class="bg-surface-container-low dark:bg-surface-container-low border-r border-outline-variant dark:border-outline-variant w-[56px] shrink-0 h-full flex flex-col items-center py-space-sm gap-space-xs">
+<a class="w-full h-11 flex items-center justify-center text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150 active:scale-[0.98]" href="#connections" title="Connections">
+<span class="material-symbols-outlined" data-icon="cable">cable</span>
+<span class="sr-only">Connections</span>
+</a>
+<a aria-current="page" class="w-full h-11 flex items-center justify-center text-primary dark:text-primary border-l-2 border-primary dark:border-primary bg-surface-container hover:bg-surface-container-high dark:hover:bg-surface-container-high transition-all duration-150 active:scale-[0.98]" href="#workbench" title="Workbench">
+<span class="material-symbols-outlined" data-icon="terminal">terminal</span>
+<span class="sr-only">Workbench</span>
+</a>
+<a class="w-full h-11 flex items-center justify-center text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150 active:scale-[0.98]" href="#history" title="History &amp; Search">
+<span class="material-symbols-outlined" data-icon="manage_search">manage_search</span>
+<span class="sr-only">History &amp; Search</span>
+</a>
+<a class="w-full h-11 flex items-center justify-center text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150 active:scale-[0.98]" href="#exports" title="Exports">
+<span class="material-symbols-outlined" data-icon="download">download</span>
+<span class="sr-only">Exports</span>
+</a>
+<a class="w-full h-11 flex items-center justify-center text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150 active:scale-[0.98]" href="#diagnostics" title="Diagnostics">
+<span class="material-symbols-outlined" data-icon="monitoring">monitoring</span>
+<span class="sr-only">Diagnostics</span>
+</a>
+<a class="w-full h-11 flex items-center justify-center text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150 active:scale-[0.98] mt-auto" href="#settings" title="Settings">
+<span class="material-symbols-outlined" data-icon="settings">settings</span>
+<span class="sr-only">Settings</span>
+</a>
+</nav>
+<!-- Workbench Main Area + Right-Side Publish Sheet -->
+<div class="flex-1 flex min-w-0 bg-surface">
+<!-- Topics Sidebar -->
+<aside class="w-[248px] shrink-0 bg-surface-container-low border-r border-outline-variant flex flex-col min-h-0">
+<div class="h-10 px-space-md border-b border-outline-variant flex items-center justify-between shrink-0">
+<span class="text-section-heading font-section-heading text-on-surface">Topics</span>
+<span class="px-space-sm py-0.5 rounded bg-surface-container-high text-on-surface-variant text-badge-label font-badge-label border border-outline-variant">14 active</span>
+</div>
+<div class="flex-1 overflow-y-auto py-space-xs font-code-sm text-code-sm">
+<div class="px-space-md py-space-xs flex items-center gap-space-xs text-on-surface-variant hover:bg-surface-container-high cursor-pointer">
+<span class="material-symbols-outlined icon-sm" data-icon="expand_more">expand_more</span>
+<span class="text-on-surface">factory</span>
+</div>
+<div class="pl-space-lg pr-space-md py-space-xs flex items-center gap-space-xs text-on-surface-variant hover:bg-surface-container-high cursor-pointer">
+<span class="material-symbols-outlined icon-sm" data-icon="expand_more">expand_more</span>
+<span class="text-on-surface">line-1</span>
+</div>
+<div class="pl-8 pr-space-md py-space-xs flex items-center justify-between bg-surface-container-highest text-on-surface border-l-2 border-primary cursor-pointer">
+<span class="truncate">temperature</span>
+<span class="text-timestamp font-timestamp text-on-surface-variant">1.2/s</span>
+</div>
+<div class="pl-8 pr-space-md py-space-xs flex items-center justify-between text-on-surface-variant hover:bg-surface-container-high cursor-pointer">
+<span class="truncate">humidity</span>
+<span class="text-timestamp font-timestamp">0.5/s</span>
+</div>
+<div class="pl-8 pr-space-md py-space-xs flex items-center justify-between text-on-surface-variant hover:bg-surface-container-high cursor-pointer">
+<span class="truncate">pressure</span>
+<span class="text-timestamp font-timestamp">2.0/s</span>
+</div>
+<div class="pl-8 pr-space-md py-space-xs flex items-center justify-between text-on-surface-variant hover:bg-surface-container-high cursor-pointer">
+<span class="truncate">status</span>
+<span class="text-timestamp font-timestamp">0.1/s</span>
+</div>
+<div class="pl-space-lg pr-space-md py-space-xs flex items-center gap-space-xs text-on-surface-variant hover:bg-surface-container-high cursor-pointer">
+<span class="material-symbols-outlined icon-sm" data-icon="chevron_right">chevron_right</span>
+<span>line-2</span>
+</div>
+<div class="pl-space-lg pr-space-md py-space-xs flex items-center gap-space-xs text-on-surface-variant hover:bg-surface-container-high cursor-pointer">
+<span class="material-symbols-outlined icon-sm" data-icon="chevron_right">chevron_right</span>
+<span>packaging</span>
+</div>
+<div class="px-space-md py-space-xs flex items-center gap-space-xs text-on-surface-variant hover:bg-surface-container-high cursor-pointer">
+<span class="material-symbols-outlined icon-sm" data-icon="chevron_right">chevron_right</span>
+<span>$SYS</span>
+</div>
+</div>
+</aside>
+<!-- Live Message Stream Table (Background / Beside Sheet) -->
+<main class="flex-1 min-w-0 flex flex-col bg-surface">
+<div class="h-10 px-space-lg border-b border-outline-variant flex items-center justify-between shrink-0 bg-surface-container-low">
+<div class="flex items-center gap-space-sm">
+<span class="text-section-heading font-section-heading text-on-surface">Live stream</span>
+<span class="font-code-sm text-code-sm text-on-surface-variant">factory/line-1/temperature</span>
+</div>
+<div class="flex items-center gap-space-sm">
+<span class="text-badge-label font-badge-label text-on-surface-variant">Paused for replay review</span>
+</div>
+</div>
+<div class="flex-1 overflow-auto">
+<table class="w-full text-left border-collapse">
+<thead class="bg-surface-container-low border-b border-outline-variant sticky top-0">
+<tr class="text-badge-label font-badge-label text-on-surface-variant">
+<th class="py-space-xs px-space-md font-medium">Timestamp</th>
+<th class="py-space-xs px-space-md font-medium">Topic</th>
+<th class="py-space-xs px-space-md font-medium">Payload</th>
+<th class="py-space-xs px-space-md font-medium w-14">QoS</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-outline-variant/50 font-code-sm text-code-sm">
+<tr class="bg-surface-container-high text-on-surface">
+<td class="py-space-sm px-space-md text-on-surface-variant whitespace-nowrap">14:22:08.412</td>
+<td class="py-space-sm px-space-md text-primary whitespace-nowrap">factory/line-1/temperature</td>
+<td class="py-space-sm px-space-md text-on-surface truncate max-w-[220px]">{"temperature":23.7,"unit":"°C","sensorId":"temp-l1-04"}</td>
+<td class="py-space-sm px-space-md text-on-surface-variant">1</td>
+</tr>
+<tr class="hover:bg-surface-container-low text-on-surface-variant">
+<td class="py-space-sm px-space-md whitespace-nowrap">14:22:07.890</td>
+<td class="py-space-sm px-space-md whitespace-nowrap">factory/line-1/pressure</td>
+<td class="py-space-sm px-space-md truncate max-w-[220px]">{"pressure":101.3,"unit":"kPa","sensorId":"pres-l1-02"}</td>
+<td class="py-space-sm px-space-md">0</td>
+</tr>
+<tr class="hover:bg-surface-container-low text-on-surface-variant">
+<td class="py-space-sm px-space-md whitespace-nowrap">14:22:07.104</td>
+<td class="py-space-sm px-space-md whitespace-nowrap">factory/line-1/temperature</td>
+<td class="py-space-sm px-space-md truncate max-w-[220px]">{"temperature":23.6,"unit":"°C","sensorId":"temp-l1-04"}</td>
+<td class="py-space-sm px-space-md">1</td>
+</tr>
+<tr class="hover:bg-surface-container-low text-on-surface-variant">
+<td class="py-space-sm px-space-md whitespace-nowrap">14:22:06.502</td>
+<td class="py-space-sm px-space-md whitespace-nowrap">factory/line-1/humidity</td>
+<td class="py-space-sm px-space-md truncate max-w-[220px]">{"humidity":44.2,"unit":"%","sensorId":"hum-l1-01"}</td>
+<td class="py-space-sm px-space-md">1</td>
+</tr>
+<tr class="hover:bg-surface-container-low text-on-surface-variant">
+<td class="py-space-sm px-space-md whitespace-nowrap">14:22:05.918</td>
+<td class="py-space-sm px-space-md whitespace-nowrap">factory/line-1/pressure</td>
+<td class="py-space-sm px-space-md truncate max-w-[220px]">{"pressure":101.4,"unit":"kPa","sensorId":"pres-l1-02"}</td>
+<td class="py-space-sm px-space-md">0</td>
+</tr>
+</tbody>
+</table>
+</div>
+</main>
+<!-- Prominent Right-Side Titled Publish Sheet (12px dialog radius) -->
+<section aria-label="Publish — Review replay draft" class="w-[540px] shrink-0 bg-surface-container border-l border-outline-variant rounded-l-xl flex flex-col min-h-0">
+<!-- Sheet Header -->
+<div class="px-space-xl py-space-md border-b border-outline-variant flex items-center justify-between shrink-0">
+<h1 class="text-pane-title font-pane-title text-on-surface">Publish — Review replay draft</h1>
+<button aria-label="Close publish sheet" class="p-space-xs rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" type="button">
+<span class="material-symbols-outlined" data-icon="close">close</span>
+</button>
+</div>
+<!-- Sheet Body -->
+<div class="flex-1 overflow-y-auto px-space-xl py-space-lg flex flex-col gap-space-lg">
+<!-- Target Context -->
+<div class="bg-surface-container-low border border-outline-variant rounded-lg p-space-md flex flex-col gap-space-sm">
+<div class="flex items-center justify-between">
+<span class="text-badge-label font-badge-label text-on-surface-variant">Broker</span>
+<div class="flex items-center gap-space-xs text-body-sm font-body-sm text-on-surface">
+<span>Factory broker</span>
+<span class="font-code-sm text-code-sm text-on-surface-variant">(mqtt.example.test)</span>
+</div>
+</div>
+<div class="h-px bg-outline-variant/60"></div>
+<div class="flex items-center justify-between gap-space-md">
+<span class="text-badge-label font-badge-label text-on-surface-variant shrink-0">Target topic</span>
+<span class="font-code-md text-code-md text-primary truncate">factory/line-1/temperature</span>
+</div>
+</div>
+<!-- Editable JSON Payload Editor -->
+<div class="flex flex-col gap-space-xs">
+<div class="flex items-center justify-between">
+<label class="text-control-label font-control-label text-on-surface" for="payload-editor">Payload (JSON)</label>
+<span class="text-badge-label font-badge-label text-on-surface-variant">Pre-filled from historical record</span>
+</div>
+<textarea class="w-full bg-surface-container-lowest border border-outline-variant focus:border-secondary focus:ring-1 focus:ring-secondary rounded-lg p-space-md font-code-md text-code-md text-on-surface resize-none outline-none" id="payload-editor" rows="5" spellcheck="false">{
+  "temperature": 23.7,
+  "unit": "°C",
+  "sensorId": "temp-l1-04"
+}</textarea>
+</div>
+<!-- Delivery Options: QoS & Retain -->
+<div class="grid grid-cols-2 gap-space-md">
+<div class="flex flex-col gap-space-xs">
+<span class="text-control-label font-control-label text-on-surface">QoS</span>
+<div aria-label="Quality of Service" class="grid grid-cols-3 bg-surface-container-low border border-outline-variant rounded-lg p-0.5" role="radiogroup">
+<button class="qos-btn py-1.5 rounded text-control-label font-control-label text-on-surface-variant hover:text-on-surface transition-colors" data-qos="0" type="button">0</button>
+<button aria-checked="true" class="qos-btn py-1.5 rounded text-control-label font-control-label bg-surface-container-highest text-on-surface border border-outline-variant" data-qos="1" type="button">1</button>
+<button class="qos-btn py-1.5 rounded text-control-label font-control-label text-on-surface-variant hover:text-on-surface transition-colors" data-qos="2" type="button">2</button>
+</div>
+</div>
+<div class="flex flex-col gap-space-xs">
+<span class="text-control-label font-control-label text-on-surface">Retain</span>
+<div class="h-[38px] px-space-md bg-surface-container-low border border-outline-variant rounded-lg flex items-center justify-between">
+<span class="text-body-sm font-body-sm text-on-surface-variant" id="retain-label">OFF</span>
+<button aria-checked="false" aria-label="Retain message" class="w-9 h-5 rounded-full bg-surface-container-highest border border-outline-variant relative transition-colors duration-150" id="retain-toggle" role="switch" type="button">
+<span class="block w-3.5 h-3.5 rounded-full bg-on-surface-variant translate-x-0.5 transition-transform duration-150" id="retain-thumb"></span>
+</button>
+</div>
+</div>
+</div>
+<!-- MQTT 5 Properties (Collapsed Accordion Row) -->
+<div class="border border-outline-variant rounded-lg bg-surface-container-low">
+<button aria-expanded="false" class="w-full px-space-md py-space-sm flex items-center justify-between text-control-label font-control-label text-on-surface hover:bg-surface-container-high rounded-lg transition-colors" id="mqtt5-toggle" type="button">
+<div class="flex items-center gap-space-xs">
+<span class="material-symbols-outlined icon-sm text-on-surface-variant transition-transform duration-150" data-icon="chevron_right" id="mqtt5-chevron">chevron_right</span>
+<span>MQTT 5 properties</span>
+</div>
+<span class="text-badge-label font-badge-label text-on-surface-variant">0 set</span>
+</button>
+<div class="hidden px-space-md pb-space-md pt-space-xs border-t border-outline-variant text-body-sm font-body-sm text-on-surface-variant" id="mqtt5-panel">
+              No user properties, response topic, or correlation data attached.
+            </div>
+</div>
+<!-- Validations Section -->
+<div class="flex flex-col gap-space-xs">
+<span class="text-section-heading font-section-heading text-on-surface">Validations</span>
+<div class="bg-surface-container-low border border-outline-variant rounded-lg p-space-md flex flex-col gap-space-sm">
+<div class="flex items-center gap-space-sm text-body-sm font-body-sm text-on-surface">
+<span class="material-symbols-outlined icon-sm text-secondary" data-icon="check_circle">check_circle</span>
+<span>JSON syntax valid</span>
+</div>
+<div class="flex items-center gap-space-sm text-body-sm font-body-sm text-on-surface">
+<span class="material-symbols-outlined icon-sm text-secondary" data-icon="check_circle">check_circle</span>
+<span>Topic valid</span>
+</div>
+<div class="flex items-center gap-space-sm text-body-sm font-body-sm text-on-surface">
+<span class="material-symbols-outlined icon-sm text-secondary" data-icon="check_circle">check_circle</span>
+<span>Broker connected</span>
+</div>
+</div>
+</div>
+<!-- Review Summary -->
+<div class="bg-surface-container-low border border-outline-variant rounded-lg p-space-md flex flex-col gap-space-xs">
+<span class="text-section-heading font-section-heading text-on-surface">Review summary</span>
+<p class="text-body-sm font-body-sm text-on-surface-variant">
+              This replay draft has not yet been submitted. Selecting Publish will send the payload above to <span class="font-code-sm text-code-sm text-on-surface">factory/line-1/temperature</span> at QoS 1; broker receipt and subscriber delivery are tracked separately in the live stream.
+            </p>
+</div>
+</div>
+<!-- Sheet Footer -->
+<div class="px-space-xl py-space-md border-t border-outline-variant bg-surface-container-low flex items-center justify-end gap-space-md shrink-0">
+<button class="px-space-lg py-space-sm rounded-lg bg-surface-container-high hover:bg-surface-container-highest text-on-surface border border-outline-variant text-control-label font-control-label transition-all duration-150 active:scale-[0.98]" type="button">
+            Discard
+          </button>
+<button class="px-space-lg py-space-sm rounded-lg bg-primary-container hover:bg-primary text-on-primary-fixed text-control-label font-control-label transition-all duration-150 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-secondary" type="button">
+            Publish
+          </button>
+</div>
+</section>
+</div>
+</div>
+<!-- Bottom Status Bar -->
+<footer class="bg-surface-container-lowest dark:bg-surface-container-lowest border-t border-outline-variant dark:border-outline-variant flex justify-between items-center w-full px-space-lg py-space-xs shrink-0">
+<div class="flex items-center gap-space-sm text-timestamp font-timestamp text-secondary dark:text-secondary">
+<span>Connected • Live capture</span>
+</div>
+<div class="flex items-center gap-space-lg text-timestamp font-timestamp text-on-surface-variant dark:text-on-surface-variant">
+<span>12.4 msg/s</span>
+</div>
+</footer>
+<script>
+    // QoS segmented control interaction
+    document.querySelectorAll('.qos-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.qos-btn').forEach(b => {
+          b.setAttribute('aria-checked', 'false');
+          b.className = 'qos-btn py-1.5 rounded text-control-label font-control-label text-on-surface-variant hover:text-on-surface transition-colors';
+        });
+        btn.setAttribute('aria-checked', 'true');
+        btn.className = 'qos-btn py-1.5 rounded text-control-label font-control-label bg-surface-container-highest text-on-surface border border-outline-variant';
+      });
+    });
+
+    // Retain toggle switch interaction
+    const retainToggle = document.getElementById('retain-toggle');
+    const retainThumb = document.getElementById('retain-thumb');
+    const retainLabel = document.getElementById('retain-label');
+    retainToggle.addEventListener('click', () => {
+      const isChecked = retainToggle.getAttribute('aria-checked') === 'true';
+      const next = !isChecked;
+      retainToggle.setAttribute('aria-checked', String(next));
+      retainLabel.textContent = next ? 'ON' : 'OFF';
+      retainLabel.className = next ? 'text-body-sm font-body-sm text-on-surface' : 'text-body-sm font-body-sm text-on-surface-variant';
+      retainToggle.className = next
+        ? 'w-9 h-5 rounded-full bg-primary-container border border-primary relative transition-colors duration-150'
+        : 'w-9 h-5 rounded-full bg-surface-container-highest border border-outline-variant relative transition-colors duration-150';
+      retainThumb.className = next
+        ? 'block w-3.5 h-3.5 rounded-full bg-on-primary-fixed translate-x-4 transition-transform duration-150'
+        : 'block w-3.5 h-3.5 rounded-full bg-on-surface-variant translate-x-0.5 transition-transform duration-150';
+    });
+
+    // MQTT 5 properties accordion
+    const mqtt5Toggle = document.getElementById('mqtt5-toggle');
+    const mqtt5Panel = document.getElementById('mqtt5-panel');
+    const mqtt5Chevron = document.getElementById('mqtt5-chevron');
+    mqtt5Toggle.addEventListener('click', () => {
+      const expanded = mqtt5Toggle.getAttribute('aria-expanded') === 'true';
+      mqtt5Toggle.setAttribute('aria-expanded', String(!expanded));
+      mqtt5Panel.classList.toggle('hidden');
+      mqtt5Chevron.style.transform = expanded ? 'rotate(0deg)' : 'rotate(90deg)';
+    });
+  </script>
+</body></html>

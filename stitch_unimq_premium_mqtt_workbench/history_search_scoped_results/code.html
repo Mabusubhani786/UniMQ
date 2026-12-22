@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>UniMQ — History &amp; Search — Scoped results</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&amp;family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface": "#0b151a",
+            "tertiary-fixed-dim": "#bcc8d5",
+            "tertiary-container": "#8c97a4",
+            "surface-container-high": "#212b31",
+            "on-primary-fixed": "#26190a",
+            "surface-container-lowest": "#060f14",
+            "outline-variant": "#4e453e",
+            "inverse-surface": "#d9e4eb",
+            "primary-fixed": "#f9dec6",
+            "outline": "#9a8f86",
+            "surface-bright": "#313b40",
+            "surface-tint": "#dcc2ab",
+            "surface-variant": "#2c363c",
+            "background": "#0b151a",
+            "on-primary": "#3d2d1d",
+            "on-tertiary-fixed": "#121d27",
+            "on-error-container": "#ffdad6",
+            "tertiary": "#bcc8d5",
+            "surface-dim": "#0b151a",
+            "on-secondary-fixed-variant": "#1a4c5f",
+            "secondary-fixed-dim": "#9ecde4",
+            "surface-container-low": "#131d22",
+            "surface-container-highest": "#2c363c",
+            "on-primary-fixed-variant": "#554332",
+            "secondary-container": "#1d4f62",
+            "error": "#ffb4ab",
+            "tertiary-fixed": "#d8e4f2",
+            "inverse-primary": "#6e5b48",
+            "primary-container": "#a9927d",
+            "on-primary-container": "#3b2c1c",
+            "on-background": "#d9e4eb",
+            "primary-fixed-dim": "#dcc2ab",
+            "error-container": "#93000a",
+            "on-error": "#690005",
+            "on-tertiary-fixed-variant": "#3d4853",
+            "secondary-fixed": "#bde9ff",
+            "surface-container": "#172126",
+            "inverse-on-surface": "#283237",
+            "on-surface-variant": "#d1c4ba",
+            "primary": "#dcc2ab",
+            "secondary": "#9ecde4",
+            "on-secondary": "#003546",
+            "on-secondary-container": "#90bfd5",
+            "on-secondary-fixed": "#001f2a",
+            "on-tertiary": "#27313c",
+            "on-surface": "#d9e4eb",
+            "on-tertiary-container": "#252f3a"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-lg": "1rem",
+            "space-sm": "0.5rem",
+            "space-xl": "1.5rem",
+            "gutter": "0.75rem",
+            "space-md": "0.75rem",
+            "margin": "1rem",
+            "space-xs": "0.25rem"
+          },
+          "fontFamily": {
+            "section-heading": ["Inter"],
+            "code-sm": ["Geist Mono"],
+            "pane-title": ["Inter"],
+            "body-md": ["Inter"],
+            "badge-label": ["Inter"],
+            "code-md": ["Geist Mono"],
+            "timestamp": ["Geist Mono"],
+            "body-sm": ["Inter"],
+            "page-title": ["Inter"],
+            "control-label": ["Inter"]
+          },
+          "fontSize": {
+            "section-heading": ["14px", { "lineHeight": "20px", "fontWeight": "600" }],
+            "code-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+            "pane-title": ["16px", { "lineHeight": "24px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "badge-label": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "code-md": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "timestamp": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+            "body-sm": ["13px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "page-title": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
+            "control-label": ["14px", { "lineHeight": "20px", "fontWeight": "500" }]
+          }
+        }
+      }
+    };
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 20;
+      font-size: 20px;
+      line-height: 1;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0b151a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2c363c;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #4e453e;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body-md text-body-md antialiased h-screen w-screen overflow-hidden flex flex-col select-none">
+<!-- TopNavBar (52px) -->
+<header class="bg-surface-container-low dark:bg-surface-container-low border-b border-outline-variant dark:border-outline-variant h-[52px] shrink-0 flex justify-between items-center w-full px-space-lg">
+<div class="flex items-center gap-space-lg">
+<div class="flex items-center gap-space-sm">
+<span class="w-2.5 h-2.5 rounded-sm bg-primary-container inline-block"></span>
+<span class="text-pane-title font-pane-title text-on-surface dark:text-on-surface tracking-tight">UniMQ</span>
+</div>
+<div class="h-4 w-px bg-outline-variant"></div>
+<div class="flex items-center gap-space-sm">
+<button class="flex items-center gap-space-xs px-space-sm py-space-xs rounded-lg bg-surface-container border border-outline-variant text-control-label font-control-label text-on-surface hover:bg-surface-container-high transition-all duration-150" type="button">
+<span>Factory Lab</span>
+<span class="material-symbols-outlined text-on-surface-variant" style="font-size: 16px;">expand_more</span>
+</button>
+<div class="flex items-center gap-space-xs px-space-sm py-space-xs text-body-sm font-body-sm text-on-surface-variant">
+<span class="material-symbols-outlined text-secondary" style="font-size: 16px;">dns</span>
+<span class="font-code-sm text-code-sm text-on-surface">Factory broker at mqtt.example.test</span>
+</div>
+</div>
+</div>
+<div class="flex items-center gap-space-md">
+<div class="flex items-center gap-space-xs px-space-sm py-space-xs rounded-lg bg-surface-container border border-outline-variant">
+<span class="w-2 h-2 rounded-full bg-secondary inline-block"></span>
+<span class="text-badge-label font-badge-label text-secondary">Connected</span>
+</div>
+</div>
+</header>
+<!-- Main Shell Body -->
+<div class="flex flex-1 min-h-0 overflow-hidden">
+<!-- SideNavBar (56px) -->
+<aside class="bg-surface-container-low dark:bg-surface-container-low border-r border-outline-variant dark:border-outline-variant w-[56px] h-full shrink-0 flex flex-col items-center py-space-sm gap-space-xs">
+<a class="w-full py-space-sm flex flex-col items-center justify-center gap-0.5 text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150" href="#" title="Connections">
+<span class="material-symbols-outlined">cable</span>
+<span class="text-[10px] leading-tight font-badge-label text-center px-0.5 truncate w-full">Connections</span>
+</a>
+<a class="w-full py-space-sm flex flex-col items-center justify-center gap-0.5 text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150" href="#" title="Workbench">
+<span class="material-symbols-outlined">terminal</span>
+<span class="text-[10px] leading-tight font-badge-label text-center px-0.5 truncate w-full">Workbench</span>
+</a>
+<a aria-current="page" class="w-full py-space-sm flex flex-col items-center justify-center gap-0.5 text-primary dark:text-primary border-l-2 border-primary dark:border-primary bg-surface-container transition-all duration-150" href="#" title="History &amp; Search">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1, 'wght' 400;">manage_search</span>
+<span class="text-[10px] leading-tight font-badge-label text-center px-0.5 truncate w-full">History</span>
+</a>
+<a class="w-full py-space-sm flex flex-col items-center justify-center gap-0.5 text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150" href="#" title="Exports">
+<span class="material-symbols-outlined">download</span>
+<span class="text-[10px] leading-tight font-badge-label text-center px-0.5 truncate w-full">Exports</span>
+</a>
+<a class="w-full py-space-sm flex flex-col items-center justify-center gap-0.5 text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150" href="#" title="Diagnostics">
+<span class="material-symbols-outlined">monitoring</span>
+<span class="text-[10px] leading-tight font-badge-label text-center px-0.5 truncate w-full">Diagnostics</span>
+</a>
+<div class="mt-auto w-full">
+<a class="w-full py-space-sm flex flex-col items-center justify-center gap-0.5 text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150" href="#" title="Settings">
+<span class="material-symbols-outlined">settings</span>
+<span class="text-[10px] leading-tight font-badge-label text-center px-0.5 truncate w-full">Settings</span>
+</a>
+</div>
+</aside>
+<!-- Primary Work Surface -->
+<main class="flex-1 flex flex-col min-w-0 bg-surface overflow-hidden">
+<!-- Page Header & Scope/Filter Bar -->
+<section class="bg-surface-container-low border-b border-outline-variant px-space-lg py-space-md shrink-0 flex flex-col gap-space-md">
+<!-- Title Row -->
+<div class="flex items-center justify-between gap-space-lg">
+<div class="flex items-center gap-space-md">
+<h1 class="font-page-title text-page-title text-on-surface">History &amp; Search — Scoped results</h1>
+<span class="inline-flex items-center gap-1.5 px-space-sm py-0.5 rounded-lg bg-surface-container border border-outline-variant text-badge-label font-badge-label text-on-surface-variant">
+<span class="material-symbols-outlined text-primary" style="font-size: 14px;">database</span>
+<span>Retained: 2,480 msgs</span>
+<span class="text-outline-variant">•</span>
+<span class="text-primary">Gap: 11:40–12:05 broker offline</span>
+</span>
+</div>
+<div class="flex items-center gap-space-sm">
+<button class="flex items-center gap-space-xs px-space-md py-space-xs rounded-lg bg-surface-container border border-outline-variant text-control-label font-control-label text-on-surface hover:bg-surface-container-high transition-all duration-150" type="button">
+<span class="material-symbols-outlined text-on-surface-variant" style="font-size: 16px;">bookmark</span>
+<span>Saved searches</span>
+<span class="material-symbols-outlined text-on-surface-variant" style="font-size: 16px;">expand_more</span>
+</button>
+</div>
+</div>
+<!-- Filter & Query Controls Row -->
+<div class="flex flex-wrap items-center gap-space-sm">
+<!-- Scope Selector -->
+<div class="flex items-center bg-surface-container border border-outline-variant rounded-lg px-space-sm py-1.5 gap-space-xs">
+<span class="text-badge-label font-badge-label text-on-surface-variant">Scope:</span>
+<button class="flex items-center gap-1 text-control-label font-control-label text-on-surface" type="button">
+<span>Factory broker</span>
+<span class="material-symbols-outlined text-on-surface-variant" style="font-size: 16px;">expand_more</span>
+</button>
+</div>
+<!-- Topic Wildcard Input -->
+<div class="flex items-center bg-surface-container-lowest border border-outline-variant focus-within:border-secondary rounded-lg px-space-sm py-1.5 gap-space-xs min-w-[220px]">
+<span class="material-symbols-outlined text-on-surface-variant" style="font-size: 16px;">account_tree</span>
+<input aria-label="Topic wildcard" class="bg-transparent border-0 p-0 focus:ring-0 font-code-md text-code-md text-on-surface placeholder-on-surface-variant w-full" type="text" value="factory/+/temperature"/>
+</div>
+<!-- Payload Search Mode Segmented Control + Query Input -->
+<div class="flex items-center flex-1 min-w-[340px] bg-surface-container-lowest border border-outline-variant focus-within:border-secondary rounded-lg overflow-hidden">
+<div aria-label="Payload search mode" class="flex items-center bg-surface-container border-r border-outline-variant p-0.5 gap-0.5 shrink-0" role="tablist">
+<button aria-selected="false" class="search-mode-btn px-space-sm py-1 rounded text-badge-label font-badge-label text-on-surface-variant hover:text-on-surface transition-colors" role="tab" type="button">Text</button>
+<button aria-selected="false" class="search-mode-btn px-space-sm py-1 rounded text-badge-label font-badge-label text-on-surface-variant hover:text-on-surface transition-colors" role="tab" type="button">Regex</button>
+<button aria-selected="true" class="search-mode-btn px-space-sm py-1 rounded text-badge-label font-badge-label bg-surface-container-highest text-on-surface" role="tab" type="button">JSON property</button>
+</div>
+<div class="flex items-center flex-1 px-space-sm gap-space-xs">
+<span class="material-symbols-outlined text-on-surface-variant" style="font-size: 16px;">search</span>
+<input aria-label="Payload search query" class="bg-transparent border-0 p-0 py-1 focus:ring-0 font-code-md text-code-md text-on-surface placeholder-on-surface-variant w-full" type="text" value="temperature &gt; 23.0"/>
+</div>
+</div>
+<!-- Time Range -->
+<button class="flex items-center gap-space-xs px-space-sm py-1.5 rounded-lg bg-surface-container border border-outline-variant text-control-label font-control-label text-on-surface hover:bg-surface-container-high transition-colors" type="button">
+<span class="material-symbols-outlined text-on-surface-variant" style="font-size: 16px;">schedule</span>
+<span>Last 24h</span>
+<span class="material-symbols-outlined text-on-surface-variant" style="font-size: 16px;">expand_more</span>
+</button>
+<!-- QoS Filter -->
+<button class="flex items-center gap-space-xs px-space-sm py-1.5 rounded-lg bg-surface-container border border-outline-variant text-control-label font-control-label text-on-surface hover:bg-surface-container-high transition-colors" type="button">
+<span class="text-on-surface-variant">QoS:</span>
+<span>All</span>
+<span class="material-symbols-outlined text-on-surface-variant" style="font-size: 16px;">expand_more</span>
+</button>
+<!-- Direction Filter -->
+<button class="flex items-center gap-space-xs px-space-sm py-1.5 rounded-lg bg-surface-container border border-outline-variant text-control-label font-control-label text-on-surface hover:bg-surface-container-high transition-colors" type="button">
+<span class="text-on-surface-variant">Dir:</span>
+<span>All</span>
+<span class="material-symbols-outlined text-on-surface-variant" style="font-size: 16px;">expand_more</span>
+</button>
+<!-- Primary Search Button -->
+<button class="px-space-lg py-1.5 rounded-lg bg-primary-container text-on-primary-fixed text-control-label font-control-label hover:bg-primary focus:outline-none focus:ring-2 focus:ring-secondary transition-all duration-150" type="button">
+            Search
+          </button>
+</div>
+</section>
+<!-- Split Results & Inspector Layout -->
+<div class="flex-1 flex min-h-0 overflow-hidden">
+<!-- Left/Center Results Pane -->
+<section class="flex-1 flex flex-col min-w-0 bg-surface border-r border-outline-variant overflow-hidden">
+<!-- Distinct Counts Header -->
+<div class="px-space-lg py-space-sm bg-surface-container-low border-b border-outline-variant flex items-center justify-between shrink-0">
+<div class="flex items-center gap-space-sm text-body-sm font-body-sm text-on-surface-variant">
+<span class="text-on-surface font-semibold">2,480 retained in scope</span>
+<span class="text-outline-variant">•</span>
+<span>Showing <span class="text-on-surface font-code-sm">1–25</span> of <span class="text-on-surface font-code-sm">142</span> matches</span>
+</div>
+<div class="flex items-center gap-space-xs text-badge-label font-badge-label text-on-surface-variant">
+<span class="material-symbols-outlined" style="font-size: 15px;">sort</span>
+<span>Newest first</span>
+</div>
+</div>
+<!-- Results Table -->
+<div class="flex-1 overflow-auto">
+<table class="w-full text-left border-collapse">
+<thead class="bg-surface-container-low sticky top-0 z-10 border-b border-outline-variant">
+<tr class="text-badge-label font-badge-label text-on-surface-variant">
+<th class="py-space-xs pl-space-lg pr-space-xs w-8">Pin</th>
+<th class="py-space-xs px-space-sm w-32">Time</th>
+<th class="py-space-xs px-space-sm w-56">Topic</th>
+<th class="py-space-xs px-space-sm w-16">Dir</th>
+<th class="py-space-xs px-space-sm w-14">QoS</th>
+<th class="py-space-xs pl-space-sm pr-space-lg">Matching context / payload snippet</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-outline-variant/50 font-body-sm text-body-sm">
+<!-- Selected Row -->
+<tr class="result-row bg-surface-container-highest text-on-surface cursor-pointer transition-colors" data-dir="IN" data-qos="1" data-size="64 B" data-time="12:14:08.412" data-topic="factory/line-1/temperature">
+<td class="py-space-sm pl-space-lg pr-space-xs">
+<span class="material-symbols-outlined text-primary" style="font-size: 16px; font-variation-settings: 'FILL' 1;">push_pin</span>
+</td>
+<td class="py-space-sm px-space-sm font-timestamp text-timestamp text-on-surface-variant whitespace-nowrap">12:14:08.412</td>
+<td class="py-space-sm px-space-sm font-code-sm text-code-sm text-on-surface whitespace-nowrap">factory/line-1/temperature</td>
+<td class="py-space-sm px-space-sm">
+<span class="px-1.5 py-0.5 rounded bg-secondary-container text-secondary text-badge-label font-badge-label">IN</span>
+</td>
+<td class="py-space-sm px-space-sm font-code-sm text-code-sm text-on-surface-variant">1</td>
+<td class="py-space-sm pl-space-sm pr-space-lg font-code-sm text-code-sm text-on-surface-variant truncate max-w-md">
+                    {"sensor_id": "t-104", "<span class="bg-primary-container/30 text-primary px-0.5 rounded">temperature": 23.7</span>, "unit": "C"}
+                  </td>
+</tr>
+<!-- Row 2 -->
+<tr class="result-row hover:bg-surface-container-high text-on-surface cursor-pointer transition-colors" data-dir="IN" data-qos="1" data-size="64 B" data-time="12:14:05.109" data-topic="factory/line-2/temperature">
+<td class="py-space-sm pl-space-lg pr-space-xs">
+<span class="material-symbols-outlined text-outline-variant hover:text-on-surface-variant" style="font-size: 16px;">push_pin</span>
+</td>
+<td class="py-space-sm px-space-sm font-timestamp text-timestamp text-on-surface-variant whitespace-nowrap">12:14:05.109</td>
+<td class="py-space-sm px-space-sm font-code-sm text-code-sm text-on-surface whitespace-nowrap">factory/line-2/temperature</td>
+<td class="py-space-sm px-space-sm">
+<span class="px-1.5 py-0.5 rounded bg-secondary-container text-secondary text-badge-label font-badge-label">IN</span>
+</td>
+<td class="py-space-sm px-space-sm font-code-sm text-code-sm text-on-surface-variant">1</td>
+<td class="py-space-sm pl-space-sm pr-space-lg font-code-sm text-code-sm text-on-surface-variant truncate max-w-md">
+                    {"sensor_id": "t-201", "<span class="bg-primary-container/30 text-primary px-0.5 rounded">temperature": 24.1</span>, "unit": "C"}
+                  </td>
+</tr>
+<!-- Row 3 -->
+<tr class="result-row hover:bg-surface-container-high text-on-surface cursor-pointer transition-colors">
+<td class="py-space-sm pl-space-lg pr-space-xs">
+<span class="material-symbols-outlined text-outline-variant hover:text-on-surface-variant" style="font-size: 16px;">push_pin</span>
+</td>
+<td class="py-space-sm px-space-sm font-timestamp text-timestamp text-on-surface-variant whitespace-nowrap">12:13:58.940</td>
+<td class="py-space-sm px-space-sm font-code-sm text-code-sm text-on-surface whitespace-nowrap">factory/line-1/temperature</td>
+<td class="py-space-sm px-space-sm">
+<span class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant border border-outline-variant text-badge-label font-badge-label">OUT</span>
+</td>
+<td class="py-space-sm px-space-sm font-code-sm text-code-sm text-on-surface-variant">0</td>
+<td class="py-space-sm pl-space-sm pr-space-lg font-code-sm text-code-sm text-on-surface-variant truncate max-w-md">
+                    {"sensor_id": "t-104", "<span class="bg-primary-container/30 text-primary px-0.5 rounded">temperature": 23.5</span>, "unit": "C"}
+                  </td>
+</tr>
+<!-- Row 4 -->
+<tr class="result-row hover:bg-surface-container-high text-on-surface cursor-pointer transition-colors">
+<td class="py-space-sm pl-space-lg pr-space-xs">
+<span class="material-symbols-outlined text-outline-variant hover:text-on-surface-variant" style="font-size: 16px;">push_pin</span>
+</td>
+<td class="py-space-sm px-space-sm font-timestamp text-timestamp text-on-surface-variant whitespace-nowrap">12:13:42.018</td>
+<td class="py-space-sm px-space-sm font-code-sm text-code-sm text-on-surface whitespace-nowrap">factory/line-3/temperature</td>
+<td class="py-space-sm px-space-sm">
+<span class="px-1.5 py-0.5 rounded bg-secondary-container text-secondary text-badge-label font-badge-label">IN</span>
+</td>
+<td class="py-space-sm px-space-sm font-code-sm text-code-sm text-on-surface-variant">2</td>
+<td class="py-space-sm pl-space-sm pr-space-lg font-code-sm text-code-sm text-on-surface-variant truncate max-w-md">
+                    {"sensor_id": "t-308", "<span class="bg-primary-container/30 text-primary px-0.5 rounded">temperature": 25.4</span>, "unit": "C"}
+                  </td>
+</tr>
+<!-- Row 5 -->
+<tr class="result-row hover:bg-surface-container-high text-on-surface cursor-pointer transition-colors">
+<td class="py-space-sm pl-space-lg pr-space-xs">
+<span class="material-symbols-outlined text-outline-variant hover:text-on-surface-variant" style="font-size: 16px;">push_pin</span>
+</td>
+<td class="py-space-sm px-space-sm font-timestamp text-timestamp text-on-surface-variant whitespace-nowrap">12:13:29.774</td>
+<td class="py-space-sm px-space-sm font-code-sm text-code-sm text-on-surface whitespace-nowrap">factory/line-2/temperature</td>
+<td class="py-space-sm px-space-sm">
+<span class="px-1.5 py-0.5 rounded bg-secondary-container text-secondary text-badge-label font-badge-label">IN</span>
+</td>
+<td class="py-space-sm px-space-sm font-code-sm text-code-sm text-on-surface-variant">1</td>
+<td class="py-space-sm pl-space-sm pr-space-lg font-code-sm text-code-sm text-on-surface-variant truncate max-w-md">
+                    {"sensor_id": "t-201", "<span class="bg-primary-container/30 text-primary px-0.5 rounded">temperature": 23.9</span>, "unit": "C"}
+                  </td>
+</tr>
+<!-- Row 6 -->
+<tr class="result-row hover:bg-surface-container-high text-on-surface cursor-pointer transition-colors">
+<td class="py-space-sm pl-space-lg pr-space-xs">
+<span class="material-symbols-outlined text-outline-variant hover:text-on-surface-variant" style="font-size: 16px;">push_pin</span>
+</td>
+<td class="py-space-sm px-space-sm font-timestamp text-timestamp text-on-surface-variant whitespace-nowrap">12:13:11.503</td>
+<td class="py-space-sm px-space-sm font-code-sm text-code-sm text-on-surface whitespace-nowrap">factory/line-1/temperature</td>
+<td class="py-space-sm px-space-sm">
+<span class="px-1.5 py-0.5 rounded bg-secondary-container text-secondary text-badge-label font-badge-label">IN</span>
+</td>
+<td class="py-space-sm px-space-sm font-code-sm text-code-sm text-on-surface-variant">1</td>
+<td class="py-space-sm pl-space-sm pr-space-lg font-code-sm text-code-sm text-on-surface-variant truncate max-w-md">
+                    {"sensor_id": "t-104", "<span class="bg-primary-container/30 text-primary px-0.5 rounded">temperature": 23.2</span>, "unit": "C"}
+                  </td>
+</tr>
+<!-- Row 7 -->
+<tr class="result-row hover:bg-surface-container-high text-on-surface cursor-pointer transition-colors">
+<td class="py-space-sm pl-space-lg pr-space-xs">
+<span class="material-symbols-outlined text-outline-variant hover:text-on-surface-variant" style="font-size: 16px;">push_pin</span>
+</td>
+<td class="py-space-sm px-space-sm font-timestamp text-timestamp text-on-surface-variant whitespace-nowrap">12:12:55.182</td>
+<td class="py-space-sm px-space-sm font-code-sm text-code-sm text-on-surface whitespace-nowrap">factory/line-4/temperature</td>
+<td class="py-space-sm px-space-sm">
+<span class="px-1.5 py-0.5 rounded bg-secondary-container text-secondary text-badge-label font-badge-label">IN</span>
+</td>
+<td class="py-space-sm px-space-sm font-code-sm text-code-sm text-on-surface-variant">0</td>
+<td class="py-space-sm pl-space-sm pr-space-lg font-code-sm text-code-sm text-on-surface-variant truncate max-w-md">
+                    {"sensor_id": "t-402", "<span class="bg-primary-container/30 text-primary px-0.5 rounded">temperature": 24.8</span>, "unit": "C"}
+                  </td>
+</tr>
+</tbody>
+</table>
+</div>
+<!-- Footer Pagination -->
+<div class="px-space-lg py-space-sm bg-surface-container-low border-t border-outline-variant flex items-center justify-between shrink-0">
+<span class="text-badge-label font-badge-label text-on-surface-variant">Page 1 of 6</span>
+<div class="flex items-center gap-space-sm">
+<button class="px-space-md py-1 rounded-lg bg-surface-container border border-outline-variant text-control-label font-control-label text-on-surface-variant opacity-50 cursor-not-allowed" disabled="" type="button">
+                Previous
+              </button>
+<button class="px-space-md py-1 rounded-lg bg-surface-container border border-outline-variant text-control-label font-control-label text-on-surface hover:bg-surface-container-high transition-colors" type="button">
+                Next
+              </button>
+</div>
+</div>
+</section>
+<!-- Right Inspector Pane -->
+<aside class="w-[440px] shrink-0 flex flex-col bg-surface-container-low overflow-hidden">
+<!-- Inspector Header -->
+<div class="px-space-lg py-space-sm border-b border-outline-variant flex items-center justify-between shrink-0">
+<div class="flex items-center gap-space-sm">
+<h2 class="font-pane-title text-pane-title text-on-surface">Message inspector</h2>
+<span class="px-space-sm py-0.5 rounded bg-surface-container border border-outline-variant font-code-sm text-code-sm text-on-surface-variant">64 B</span>
+</div>
+<button class="p-1 rounded hover:bg-surface-container-high text-primary transition-colors" title="Toggle pin" type="button">
+<span class="material-symbols-outlined" style="font-size: 18px; font-variation-settings: 'FILL' 1;">push_pin</span>
+</button>
+</div>
+<!-- Metadata Grid -->
+<div class="px-space-lg py-space-md border-b border-outline-variant bg-surface-container flex flex-col gap-space-sm shrink-0">
+<div class="flex items-center justify-between">
+<span class="text-badge-label font-badge-label text-on-surface-variant">Topic</span>
+<span class="font-code-sm text-code-sm text-on-surface">factory/line-1/temperature</span>
+</div>
+<div class="flex items-center justify-between">
+<span class="text-badge-label font-badge-label text-on-surface-variant">Timestamp</span>
+<span class="font-timestamp text-timestamp text-on-surface">2025-02-24 12:14:08.412 UTC</span>
+</div>
+<div class="grid grid-cols-3 gap-space-sm pt-space-xs border-t border-outline-variant/50">
+<div class="flex flex-col">
+<span class="text-badge-label font-badge-label text-on-surface-variant">Direction</span>
+<span class="text-body-sm font-body-sm text-secondary font-medium">IN</span>
+</div>
+<div class="flex flex-col">
+<span class="text-badge-label font-badge-label text-on-surface-variant">QoS</span>
+<span class="font-code-sm text-code-sm text-on-surface">1 (At least once)</span>
+</div>
+<div class="flex flex-col">
+<span class="text-badge-label font-badge-label text-on-surface-variant">Retain</span>
+<span class="font-code-sm text-code-sm text-on-surface">true</span>
+</div>
+</div>
+</div>
+<!-- Payload Format Tabs -->
+<div class="px-space-lg pt-space-sm border-b border-outline-variant flex items-center gap-space-md shrink-0" role="tablist">
+<button aria-selected="true" class="inspector-tab pb-space-sm text-control-label font-control-label text-primary border-b-2 border-primary" data-tab="structured" role="tab" type="button">Structured</button>
+<button aria-selected="false" class="inspector-tab pb-space-sm text-control-label font-control-label text-on-surface-variant hover:text-on-surface" data-tab="raw" role="tab" type="button">Raw</button>
+<button aria-selected="false" class="inspector-tab pb-space-sm text-control-label font-control-label text-on-surface-variant hover:text-on-surface" data-tab="hex" role="tab" type="button">HEX</button>
+</div>
+<!-- Payload Content Area -->
+<div class="flex-1 overflow-auto p-space-lg bg-surface-container-lowest">
+<pre class="font-code-md text-code-md text-on-surface leading-relaxed" id="payload-structured"><code>{
+  <span class="text-secondary">"sensor_id"</span>: <span class="text-on-surface-variant">"t-104"</span>,
+  <span class="bg-primary-container/25 text-primary px-1 rounded"><span class="text-primary font-semibold">"temperature"</span>: 23.7</span>,
+  <span class="text-secondary">"unit"</span>: <span class="text-on-surface-variant">"C"</span>,
+  <span class="text-secondary">"line"</span>: <span class="text-on-surface-variant">"line-1"</span>,
+  <span class="text-secondary">"status"</span>: <span class="text-on-surface-variant">"nominal"</span>
+}</code></pre>
+<pre class="hidden font-code-md text-code-md text-on-surface-variant break-all whitespace-pre-wrap" id="payload-raw"><code>{"sensor_id":"t-104","temperature":23.7,"unit":"C","line":"line-1","status":"nominal"}</code></pre>
+<pre class="hidden font-code-md text-code-md text-on-surface-variant leading-relaxed" id="payload-hex"><code>7b 22 73 65 6e 73 6f 72 5f 69 64 22 3a 22 74 2d
+31 30 34 22 2c 22 74 65 6d 70 65 72 61 74 75 72
+65 22 3a 32 33 2e 37 2c 22 75 6e 69 74 22 3a 22
+43 22 2c 22 6c 69 6e 65 22 3a 22 6c 69 6e 65 2d
+31 22 2c 22 73 74 61 74 75 73 22 3a 22 6e 6f 6d
+69 6e 61 6c 22 7d</code></pre>
+</div>
+<!-- Inspector Actions -->
+<div class="px-space-lg py-space-md bg-surface-container-low border-t border-outline-variant flex items-center justify-end gap-space-sm shrink-0">
+<button class="flex items-center gap-space-xs px-space-md py-1.5 rounded-lg bg-surface-container border border-outline-variant text-control-label font-control-label text-on-surface hover:bg-surface-container-high transition-colors" type="button">
+<span class="material-symbols-outlined text-on-surface-variant" style="font-size: 16px;">content_copy</span>
+<span>Copy</span>
+</button>
+<button class="flex items-center gap-space-xs px-space-md py-1.5 rounded-lg bg-primary-container text-on-primary-fixed text-control-label font-control-label hover:bg-primary focus:outline-none focus:ring-2 focus:ring-secondary transition-colors" type="button">
+<span class="material-symbols-outlined" style="font-size: 16px;">replay</span>
+<span>Replay</span>
+</button>
+</div>
+</aside>
+</div>
+</main>
+</div>
+<!-- Footer -->
+<footer class="bg-surface-container-lowest dark:bg-surface-container-lowest border-t border-outline-variant dark:border-outline-variant shrink-0 flex justify-between items-center w-full px-space-lg py-space-xs">
+<div class="flex items-center gap-space-md text-timestamp font-timestamp text-on-surface-variant dark:text-on-surface-variant">
+<span class="flex items-center gap-1.5 text-secondary dark:text-secondary">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary inline-block"></span>
+        Connected
+      </span>
+<span class="text-outline-variant">•</span>
+<span>Live capture</span>
+<span class="text-outline-variant">•</span>
+<span>Sample rate: 100%</span>
+</div>
+<div class="text-timestamp font-timestamp text-on-surface-variant">
+      Connected • Live capture • Sample rate
+    </div>
+</footer>
+<script>
+    // Segmented control for Payload search mode
+    document.querySelectorAll('.search-mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.search-mode-btn').forEach(b => {
+          b.classList.remove('bg-surface-container-highest', 'text-on-surface');
+          b.classList.add('text-on-surface-variant');
+          b.setAttribute('aria-selected', 'false');
+        });
+        btn.classList.add('bg-surface-container-highest', 'text-on-surface');
+        btn.classList.remove('text-on-surface-variant');
+        btn.setAttribute('aria-selected', 'true');
+      });
+    });
+
+    // Inspector payload tabs (Structured / Raw / HEX)
+    const tabs = document.querySelectorAll('.inspector-tab');
+    const panels = {
+      structured: document.getElementById('payload-structured'),
+      raw: document.getElementById('payload-raw'),
+      hex: document.getElementById('payload-hex')
+    };
+
+    tabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        tabs.forEach(t => {
+          t.classList.remove('text-primary', 'border-b-2', 'border-primary');
+          t.classList.add('text-on-surface-variant');
+          t.setAttribute('aria-selected', 'false');
+        });
+        tab.classList.add('text-primary', 'border-b-2', 'border-primary');
+        tab.classList.remove('text-on-surface-variant');
+        tab.setAttribute('aria-selected', 'true');
+
+        Object.values(panels).forEach(p => p.classList.add('hidden'));
+        panels[tab.dataset.tab].classList.remove('hidden');
+      });
+    });
+
+    // Row selection
+    document.querySelectorAll('.result-row').forEach(row => {
+      row.addEventListener('click', () => {
+        document.querySelectorAll('.result-row').forEach(r => {
+          r.classList.remove('bg-surface-container-highest');
+          r.classList.add('hover:bg-surface-container-high');
+        });
+        row.classList.add('bg-surface-container-highest');
+        row.classList.remove('hover:bg-surface-container-high');
+      });
+    });
+  </script>
+</body></html>

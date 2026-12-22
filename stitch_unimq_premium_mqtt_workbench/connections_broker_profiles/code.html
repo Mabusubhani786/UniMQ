@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>UniMQ — Connections — Broker profiles</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-tertiary-fixed": "#121d27",
+            "primary-fixed-dim": "#dcc2ab",
+            "on-primary-fixed-variant": "#554332",
+            "surface-container-highest": "#2c363c",
+            "surface": "#0b151a",
+            "on-tertiary-container": "#252f3a",
+            "surface-dim": "#0b151a",
+            "surface-tint": "#dcc2ab",
+            "tertiary-container": "#8c97a4",
+            "on-background": "#d9e4eb",
+            "secondary-fixed-dim": "#9ecde4",
+            "outline-variant": "#4e453e",
+            "error": "#ffb4ab",
+            "secondary-container": "#1d4f62",
+            "surface-variant": "#2c363c",
+            "on-secondary-container": "#90bfd5",
+            "on-error": "#690005",
+            "surface-container-low": "#131d22",
+            "on-secondary": "#003546",
+            "surface-bright": "#313b40",
+            "tertiary": "#bcc8d5",
+            "surface-container": "#172126",
+            "inverse-primary": "#6e5b48",
+            "on-surface-variant": "#d1c4ba",
+            "on-tertiary": "#27313c",
+            "surface-container-high": "#212b31",
+            "tertiary-fixed": "#d8e4f2",
+            "primary-fixed": "#f9dec6",
+            "tertiary-fixed-dim": "#bcc8d5",
+            "on-secondary-fixed-variant": "#1a4c5f",
+            "on-surface": "#d9e4eb",
+            "inverse-on-surface": "#283237",
+            "primary-container": "#a9927d",
+            "secondary-fixed": "#bde9ff",
+            "inverse-surface": "#d9e4eb",
+            "on-primary-container": "#3b2c1c",
+            "outline": "#9a8f86",
+            "error-container": "#93000a",
+            "primary": "#dcc2ab",
+            "surface-container-lowest": "#060f14",
+            "on-primary": "#3d2d1d",
+            "on-secondary-fixed": "#001f2a",
+            "background": "#0b151a",
+            "secondary": "#9ecde4",
+            "on-tertiary-fixed-variant": "#3d4853",
+            "on-error-container": "#ffdad6",
+            "on-primary-fixed": "#26190a"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-lg": "1rem",
+            "margin": "1rem",
+            "space-sm": "0.5rem",
+            "space-xl": "1.5rem",
+            "space-xs": "0.25rem",
+            "space-md": "0.75rem",
+            "gutter": "0.75rem"
+          },
+          "fontFamily": {
+            "body-sm": ["Inter"],
+            "pane-title": ["Inter"],
+            "section-heading": ["Inter"],
+            "code-sm": ["Geist Mono"],
+            "control-label": ["Inter"],
+            "timestamp": ["Geist Mono"],
+            "code-md": ["Geist Mono"],
+            "body-md": ["Inter"],
+            "page-title": ["Inter"],
+            "badge-label": ["Inter"]
+          },
+          "fontSize": {
+            "body-sm": ["13px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "pane-title": ["16px", { "lineHeight": "24px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "section-heading": ["14px", { "lineHeight": "20px", "fontWeight": "600" }],
+            "code-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+            "control-label": ["14px", { "lineHeight": "20px", "fontWeight": "500" }],
+            "timestamp": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+            "code-md": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "page-title": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
+            "badge-label": ["12px", { "lineHeight": "16px", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body-md text-body-md antialiased selection:bg-secondary-container selection:text-secondary h-screen w-screen overflow-hidden flex flex-col">
+<!-- TopNavBar -->
+<header class="bg-surface-container-low dark:bg-surface-container-low docked full-width top-0 h-[52px] border-b border-outline-variant dark:border-outline-variant flex justify-between items-center w-full px-space-lg shrink-0 z-20">
+<div class="flex items-center gap-space-lg">
+<div class="flex items-center gap-space-sm">
+<span class="material-symbols-outlined text-primary text-[20px]" data-icon="hub">hub</span>
+<span class="text-pane-title font-pane-title text-on-surface dark:text-on-surface tracking-tight">UniMQ</span>
+</div>
+<div class="h-4 w-px bg-outline-variant"></div>
+<button class="flex items-center gap-space-xs px-space-sm py-space-xs rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high dark:hover:bg-surface-container-high transition-all duration-150 active:scale-[0.98] border border-outline-variant" type="button">
+<span class="text-control-label font-control-label">Factory Lab</span>
+<span class="material-symbols-outlined text-on-surface-variant text-[18px]" data-icon="expand_more">expand_more</span>
+</button>
+<div class="hidden sm:flex items-center gap-space-xs text-on-surface-variant dark:text-on-surface-variant text-body-sm font-body-sm">
+<span>Factory broker at</span>
+<span class="font-code-sm text-code-sm text-on-surface">mqtt.example.test</span>
+</div>
+</div>
+<div class="flex items-center gap-space-sm">
+<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-high border border-outline-variant text-secondary text-badge-label font-badge-label">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+<span>Connected</span>
+</div>
+</div>
+</header>
+<!-- Workspace Shell -->
+<div class="flex flex-1 min-h-0 overflow-hidden">
+<!-- SideNavBar -->
+<aside aria-label="Primary navigation" class="bg-surface-container-low dark:bg-surface-container-low docked left-0 w-[56px] h-full border-r border-outline-variant dark:border-outline-variant flex flex-col items-center py-space-sm gap-space-xs shrink-0 z-10">
+<a aria-label="Connections" class="w-full h-11 flex items-center justify-center text-primary dark:text-primary border-l-2 border-primary dark:border-primary bg-surface-container hover:bg-surface-container-high dark:hover:bg-surface-container-high transition-all duration-150 active:scale-[0.98]" href="#connections" title="Connections">
+<span class="material-symbols-outlined text-[20px]" data-icon="cable">cable</span>
+</a>
+<a aria-label="Workbench" class="w-full h-11 flex items-center justify-center text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150 active:scale-[0.98]" href="#workbench" title="Workbench">
+<span class="material-symbols-outlined text-[20px]" data-icon="terminal">terminal</span>
+</a>
+<a aria-label="History &amp; Search" class="w-full h-11 flex items-center justify-center text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150 active:scale-[0.98]" href="#history" title="History &amp; Search">
+<span class="material-symbols-outlined text-[20px]" data-icon="manage_search">manage_search</span>
+</a>
+<a aria-label="Exports" class="w-full h-11 flex items-center justify-center text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150 active:scale-[0.98]" href="#exports" title="Exports">
+<span class="material-symbols-outlined text-[20px]" data-icon="download">download</span>
+</a>
+<a aria-label="Diagnostics" class="w-full h-11 flex items-center justify-center text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150 active:scale-[0.98]" href="#diagnostics" title="Diagnostics">
+<span class="material-symbols-outlined text-[20px]" data-icon="monitoring">monitoring</span>
+</a>
+<a aria-label="Settings" class="w-full h-11 flex items-center justify-center text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150 active:scale-[0.98]" href="#settings" title="Settings">
+<span class="material-symbols-outlined text-[20px]" data-icon="settings">settings</span>
+</a>
+</aside>
+<!-- Main Work Surface -->
+<main class="flex-1 bg-surface-container flex flex-col min-w-0 overflow-y-auto p-space-xl">
+<!-- Header Row -->
+<div class="flex flex-wrap items-center justify-between gap-space-md pb-space-lg border-b border-outline-variant">
+<h1 class="text-page-title font-page-title text-on-surface">Connections — Broker profiles</h1>
+<div class="flex items-center gap-space-sm">
+<button class="inline-flex items-center gap-space-xs px-space-md py-space-sm rounded-lg bg-surface-container-high text-on-surface border border-outline-variant text-control-label font-control-label hover:bg-surface-bright transition-all duration-150 active:scale-[0.98]" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="upload_file">upload_file</span>
+<span>Import profiles</span>
+</button>
+<button class="inline-flex items-center gap-space-xs px-space-md py-space-sm rounded-lg bg-surface-container-high text-on-surface border border-outline-variant text-control-label font-control-label hover:bg-surface-bright transition-all duration-150 active:scale-[0.98]" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="download">download</span>
+<span>Export profiles</span>
+</button>
+<button class="inline-flex items-center gap-space-xs px-space-md py-space-sm rounded-lg bg-primary-container text-on-primary-fixed text-control-label font-control-label hover:bg-primary transition-all duration-150 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-secondary" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="add">add</span>
+<span>New connection</span>
+</button>
+</div>
+</div>
+<!-- Flat Broker Table -->
+<div class="mt-space-lg border border-outline-variant rounded-lg bg-surface-container-low overflow-hidden">
+<div class="overflow-x-auto">
+<table class="w-full text-left border-collapse">
+<thead>
+<tr class="border-b border-outline-variant bg-surface-container-lowest">
+<th class="py-2.5 px-space-lg text-badge-label font-badge-label text-on-surface-variant" scope="col">Name</th>
+<th class="py-2.5 px-space-lg text-badge-label font-badge-label text-on-surface-variant" scope="col">Endpoint</th>
+<th class="py-2.5 px-space-lg text-badge-label font-badge-label text-on-surface-variant" scope="col">Protocol / transport</th>
+<th class="py-2.5 px-space-lg text-badge-label font-badge-label text-on-surface-variant" scope="col">State</th>
+<th class="py-2.5 px-space-lg text-badge-label font-badge-label text-on-surface-variant" scope="col">Last activity</th>
+<th class="py-2.5 px-space-lg text-badge-label font-badge-label text-on-surface-variant text-right" scope="col">Actions</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-outline-variant">
+<!-- Row 1: Factory broker -->
+<tr class="hover:bg-surface-container-high transition-colors duration-150">
+<td class="py-3 px-space-lg text-control-label font-control-label text-on-surface whitespace-nowrap">
+                  Factory broker
+                </td>
+<td class="py-3 px-space-lg font-code-md text-code-md text-on-surface whitespace-nowrap">
+                  mqtts://mqtt.example.test:8883
+                </td>
+<td class="py-3 px-space-lg font-code-md text-code-md text-on-surface-variant whitespace-nowrap">
+                  MQTT 5 / TLS
+                </td>
+<td class="py-3 px-space-lg whitespace-nowrap">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-high text-secondary text-badge-label font-badge-label">
+<span class="material-symbols-outlined text-[14px]" data-icon="check_circle">check_circle</span>
+<span>Connected</span>
+</span>
+</td>
+<td class="py-3 px-space-lg font-timestamp text-timestamp text-on-surface-variant whitespace-nowrap">
+                  14:22:08
+                </td>
+<td class="py-3 px-space-lg whitespace-nowrap text-right">
+<div class="inline-flex items-center gap-space-xs">
+<button class="px-space-md py-1.5 rounded-lg bg-surface-container-high text-on-surface border border-outline-variant text-control-label font-control-label hover:bg-surface-bright transition-all duration-150 active:scale-[0.98]" type="button">
+                      Disconnect
+                    </button>
+<button aria-label="More actions for Factory broker" class="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="more_vert">more_vert</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 2: Staging broker -->
+<tr class="hover:bg-surface-container-high transition-colors duration-150">
+<td class="py-3 px-space-lg text-control-label font-control-label text-on-surface whitespace-nowrap">
+                  Staging broker
+                </td>
+<td class="py-3 px-space-lg font-code-md text-code-md text-on-surface whitespace-nowrap">
+                  wss://staging.example.test:8084/mqtt
+                </td>
+<td class="py-3 px-space-lg font-code-md text-code-md text-on-surface-variant whitespace-nowrap">
+                  MQTT 5 / WSS
+                </td>
+<td class="py-3 px-space-lg whitespace-nowrap">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-on-primary-container text-primary-fixed text-badge-label font-badge-label">
+<span class="material-symbols-outlined text-[14px]" data-icon="sync">sync</span>
+<span>Reconnecting</span>
+</span>
+</td>
+<td class="py-3 px-space-lg font-timestamp text-timestamp text-on-surface-variant whitespace-nowrap">
+                  14:21:54
+                </td>
+<td class="py-3 px-space-lg whitespace-nowrap text-right">
+<div class="inline-flex items-center gap-space-xs">
+<button class="px-space-md py-1.5 rounded-lg bg-surface-container-high text-on-surface border border-outline-variant text-control-label font-control-label hover:bg-surface-bright transition-all duration-150 active:scale-[0.98]" type="button">
+                      Disconnect
+                    </button>
+<button aria-label="More actions for Staging broker" class="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="more_vert">more_vert</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 3: Lab broker -->
+<tr class="hover:bg-surface-container-high transition-colors duration-150">
+<td class="py-3 px-space-lg text-control-label font-control-label text-on-surface whitespace-nowrap">
+                  Lab broker
+                </td>
+<td class="py-3 px-space-lg font-code-md text-code-md text-on-surface whitespace-nowrap">
+                  mqtt://lab.example.test:1883
+                </td>
+<td class="py-3 px-space-lg font-code-md text-code-md text-on-surface-variant whitespace-nowrap">
+                  MQTT 5 / TCP
+                </td>
+<td class="py-3 px-space-lg whitespace-nowrap">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-lowest text-on-surface-variant text-badge-label font-badge-label border border-outline-variant">
+<span class="material-symbols-outlined text-[14px]" data-icon="link_off">link_off</span>
+<span>Disconnected</span>
+</span>
+</td>
+<td class="py-3 px-space-lg font-timestamp text-timestamp text-on-surface-variant whitespace-nowrap">
+                  11:05:19
+                </td>
+<td class="py-3 px-space-lg whitespace-nowrap text-right">
+<div class="inline-flex items-center gap-space-xs">
+<button class="px-space-md py-1.5 rounded-lg bg-surface-container-high text-on-surface border border-outline-variant text-control-label font-control-label hover:bg-surface-bright transition-all duration-150 active:scale-[0.98]" type="button">
+                      Connect
+                    </button>
+<button aria-label="More actions for Lab broker" class="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="more_vert">more_vert</span>
+</button>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</main>
+</div>
+<!-- Footer -->
+<footer class="bg-surface-container-lowest dark:bg-surface-container-lowest docked full-width bottom-0 border-t border-outline-variant dark:border-outline-variant flex justify-between items-center w-full px-space-lg py-space-xs shrink-0 z-20">
+<span class="text-timestamp font-timestamp text-on-surface-variant dark:text-on-surface-variant">Connected • Live capture • Sample rate</span>
+<div class="flex items-center gap-space-md text-timestamp font-timestamp">
+<a class="text-secondary dark:text-secondary hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" href="#connected">Connected</a>
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" href="#live-capture">Live capture</a>
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" href="#sample-rate">Sample rate</a>
+</div>
+</footer>
+</body></html>

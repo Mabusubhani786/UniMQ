@@ -1,12 +1,43 @@
-# UniMQ production technology stack
+# UniMQ technology stack
 
-**Status** · Target design. The repository currently runs an Electron/Next.js prototype. Tauri, encrypted persistence, and the browser MQTT client require implementation and release qualification.
+The repository currently runs a Node.js-hosted Next.js application in `unimq-app/`. It has a functional Hono health endpoint, a local SQLite schema initialized from SQL, and a workbench UI backed by preview data. Tauri desktop packaging, encrypted persistence, and live MQTT are production targets.
 
-**Design inputs** · [UniMQ PRD v1.0](UniMQ_PRD_v1.0.md), [System Architecture v1.0](UniMQ_System_Architecture_v1.0.md), and [SQLite migration 001](../db/migrations/001_UniMQ_Schema_v1.0.sql). This document selects technologies for those requirements. Product decisions Q01–Q15 retain their approval status.
+Product decisions Q01–Q15 retain their approval status. [UniMQ PRD v1.0](UniMQ_PRD_v1.0.md) · [System Architecture v1.0](UniMQ_System_Architecture_v1.0.md) · [Design specification](DESIGN.md)
+
+## Current implementation
+
+Package versions below are from the npm lockfile. [Package manifest](../unimq-app/package.json) · [npm lockfile](../unimq-app/package-lock.json)
+
+| Layer | Current stack | Implemented behavior |
+| --- | --- | --- |
+| Runtime and framework | Node.js 24 or newer, npm, Next.js 16.5.1 App Router, React and React DOM 19.3.1, strict TypeScript 5.9.3 | Next.js renders the UI and serves the API on its Node.js runtime. |
+| UI | Tailwind CSS 4.3.5 with PostCSS, shadcn 4.24.1, Base UI 1.10.0, Lucide 1.95.0, next-themes 0.4.6 | Responsive light and dark UI with Inter and Geist Mono loaded through `next/font`. |
+| Workbench | React state and local preview fixtures | Workbench, Connections, History & Search, Exports, Diagnostics, and Settings use sample data. Snapshot downloads export sample messages as JSON or NDJSON. Live broker actions require an MQTT client. |
+| API | Hono 5.0.5 in a Next.js App Router Route Handler | `GET /api/health` is the implemented API endpoint. |
+| Database | SQLite via `better-sqlite3` 13.2.0 and Drizzle ORM 0.45.4 | The server uses a local, unencrypted SQLite file. Drizzle maps `schema_migrations` and queries the SQLite catalog. The versioned SQL file owns table definitions, constraints, indexes, triggers, and seed data. |
+| Verification | Node.js test runner, Hono CLI 1.0.1, ESLint 10.17.0, Prettier 3.10.3 | Database tests check initialization, existing-data preservation, and readiness responses. |
+
+### Local configuration and commands
+
+Run these commands from the repository root. [Application README](../unimq-app/README.md)
+
+```bash
+cd unimq-app
+npm ci
+npm run db:init
+npm run dev
+```
+
+- `UNIMQ_DB_PATH` in `unimq-app/.env.local` selects the SQLite file. Relative paths resolve from the app working directory. The default is `unimq-app/.data/unimq.sqlite`. Setting `DATABASE_URL` alone leaves the default in use.
+- `npm run db:init` applies migration 001 to a fresh file. A repeat run verifies the schema identity, migration record, integrity, and foreign keys while preserving existing data. [Database initializer](../unimq-app/server/migrate.ts) · [Migration 001](../unimq-app/app/database/UniMQ_Schema_v1.0.sql)
+- `GET /api/health` opens the existing file read-only. HTTP `200` includes `status`, `database`, `schemaVersion`, and an alphabetized `tables` list of application table names. The initialized v1 schema has 71 application tables. HTTP `503` reports an unavailable database. Both responses use `Cache-Control: no-store`. [Hono route](../unimq-app/server/api.ts) · [Database adapter](../unimq-app/server/database.ts)
+- Use `npm run db:test`, `npm run typecheck`, and `npm run lint` for local checks. Use `npm run build` followed by `npm run start` to run the server build.
 
 ## 1. Deployment model
 
-UniMQ ships a **local-first Tauri desktop app** and a **static HTTPS web app**. Both reuse the React interface and typed feature contracts. Desktop owns the complete F01–F13 workflow. Web performs direct WSS broker operations within browser limits. The web host serves assets and never receives broker credentials or payloads. This design requires no hosted MQTT gateway, user accounts, cloud sync, or shared storage service. Desktop retains the single-owner operating model in the system architecture.
+The production design calls for a **local-first Tauri desktop app** and a **static HTTPS web app**. Both are intended to reuse the React interface and typed feature contracts. Desktop owns the complete F01–F13 workflow. Web performs direct WSS broker operations within browser limits. The web host serves assets and never receives broker credentials or payloads. This design requires no hosted MQTT gateway, user accounts, cloud sync, or shared storage service. Desktop retains the single-owner operating model in the system architecture.
+
+The application currently builds for the Next.js Node.js runtime. A static renderer build for Tauri or for the browser must place Node-only Hono and SQLite code outside the static build boundary.
 
 ```mermaid
 flowchart LR
@@ -51,7 +82,7 @@ A browser TLS connection cannot take a per-profile CA or private key through the
 | Payload tools | Rust `serde_json`, `quick-xml`, `csv`, a qualified maintained YAML parser, `regex`, and a qualified JSONPath implementation | Parse on bounded workers, preserve canonical bytes, reject external entities and unsafe transforms, and return safe read models. Browser parsing uses worker-local decoders with shared fixtures and a lossless raw fallback. |
 | Build and verification | npm lockfile, Cargo lockfile, ESLint, Prettier, rustfmt, Clippy, Vitest, Playwright, Cargo tests and native package smoke tests | Lock production dependencies after compatibility, license, and security review. Run reproducible frontend, native, database, and protocol gates. |
 
-Use the existing [package manifest](../package.json) and [lockfile](../package-lock.json) as migration inputs. At inspection, they lock Next.js 16.2.6, React 19.2.4, TypeScript 5.9.3, Electron 31.7.7, and MQTT.js 5.16.0. These versions describe the prototype. Release pins require a supported Node.js LTS, a pinned Rust toolchain, and reviewed npm and Cargo lockfiles. The target desktop build points Tauri `frontendDist` at the static export and packages the renderer with the native binary. Verify the root document and every supported route before distribution. [Tauri Next.js integration](https://v2.tauri.app/start/frontend/nextjs/) · [Next.js static exports](https://nextjs.org/docs/app/guides/static-exports) · [rumqttc transports](https://docs.rs/rumqttc/latest/rumqttc/enum.Transport.html) · [rumqttc v5](https://docs.rs/rumqttc/latest/rumqttc/v5/index.html) · [rusqlite features](https://docs.rs/crate/rusqlite/latest/features) · [Rust Keyring guidance](https://docs.rs/keyring/latest/keyring/)
+Release pins require a supported Node.js LTS, a pinned Rust toolchain, and reviewed npm and Cargo lockfiles. The target desktop build points Tauri `frontendDist` at the static export and packages the renderer with the native binary. Verify the root document and every supported route before distribution. [Tauri Next.js integration](https://v2.tauri.app/start/frontend/nextjs/) · [Next.js static exports](https://nextjs.org/docs/app/guides/static-exports) · [rumqttc transports](https://docs.rs/rumqttc/latest/rumqttc/enum.Transport.html) · [rumqttc v5](https://docs.rs/rumqttc/latest/rumqttc/v5/index.html) · [rusqlite features](https://docs.rs/crate/rusqlite/latest/features) · [Rust Keyring guidance](https://docs.rs/keyring/latest/keyring/)
 
 ## 3. Native runtime and shared contracts
 
@@ -65,7 +96,7 @@ Use the existing [package manifest](../package.json) and [lockfile](../package-l
 
 ## 4. SQLite and data lifecycle
 
-[Migration 001](../db/migrations/001_UniMQ_Schema_v1.0.sql) is the authoritative fresh-install DDL. It uses `STRICT` tables, built-in JSON functions, profile-scoped foreign keys, generated byte lengths, indexes, triggers, and explicit schema identity. It contains its own transaction and sets `application_id` to `0x554e4d51` and `user_version` to `1`, with a matching row in `schema_migrations`. Run it once on a fresh, keyed production database. Apply later upgrades as separately reviewed forward migrations. `npm run db:migrate` initializes or verifies only the local development database using Node's SQLite engine.
+[Migration 001](../unimq-app/app/database/UniMQ_Schema_v1.0.sql) is the authoritative fresh-install DDL. It uses `STRICT` tables, built-in JSON functions, profile-scoped foreign keys, generated byte lengths, indexes, triggers, and explicit schema identity. It contains its own transaction and sets `application_id` to `0x554e4d51` and `user_version` to `1`, with a matching row in `schema_migrations`. Run it once on a fresh, keyed production database. Apply later upgrades as separately reviewed forward migrations.
 
 | Schema owner | Representative objects | Runtime obligations |
 | --- | --- | --- |
@@ -118,8 +149,8 @@ Sign platform releases using protected CI signing identities and publish checksu
 ## 7. Delivery order and open decisions
 
 1. Qualify a packaged Tauri static renderer, both MQTT protocol adapters with TLS/WSS, and the encrypted migration plus vault on each OS. Establish desktop and web contract tests. Record the supported MQTT capability matrix before wiring UI promises to adapters.
-2. Move profile, trust, connection, subscriptions, topic tree, native publishing and binary-safe inspection from the prototype to the Rust core. Deliver direct WSS browser workflows through the worker and shared UI contracts. Remove Electron from release inputs after Tauri reaches packaged workflow parity.
+2. Connect the preview UI for profiles, trust, connections, subscriptions, topics, publishing and binary-safe inspection to the Rust core. Deliver direct WSS browser workflows through the worker and shared UI contracts.
 3. Wire persistence, bounded history, pins, search, workspaces, resumable export and diagnostics to the supplied schema. Qualify migration/recovery and release gates. Preserve original data on import, and require explicit user selection and preview for any migration from legacy artifacts.
 4. Approve trust and certificate policies (Q01–Q02), recovery and backup policy (Q03/Q11), MQTT session and publish semantics (Q04/Q09), measured capacity and data policies (Q05–Q08/Q10), and platform/update compatibility (Q12). Approve browser broker origins and browser support before publishing the web app. Future modules stay disabled until Q13–Q15 are resolved.
 
-**Evidence at document creation.** Migration 001 was applied to an empty in-memory stock SQLite 3.50.4 database. `integrity_check` returned `ok`, `foreign_key_check` returned no violations, and `user_version` was `1`. This smoke check covers initial DDL compatibility. SQLCipher encryption, packaged Tauri behavior, browser broker integration and performance still require qualification.
+**Current verification.** The local initializer verifies migration 001 using the application’s SQLite driver. The database test suite exercises fresh initialization, existing data preservation, refusal of unrelated files, and the health endpoint’s ready and unavailable responses. This covers local schema and API behavior. SQLCipher encryption, packaged Tauri behavior, browser broker integration, and performance still require qualification.

@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+
+<html class="light" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>UniMQ — Workbench — Live topic and message inspection</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface-container-highest": "#ddd4cc",
+            "background": "#f2f4f3",
+            "on-error": "#ffffff",
+            "tertiary-container": "#596961",
+            "on-primary": "#f2f4f3",
+            "on-secondary-fixed-variant": "#40606f",
+            "surface-variant": "#ddd4cc",
+            "error-container": "#ffdad6",
+            "primary-fixed-dim": "#ddd4cc",
+            "surface-container": "#fcfdfc",
+            "on-secondary-fixed": "#22333b",
+            "error": "#ba1a1a",
+            "surface-dim": "#f2f4f3",
+            "primary-fixed": "#ddd4cc",
+            "surface-container-high": "#ddd4cc",
+            "tertiary-fixed-dim": "#bdc7c2",
+            "on-secondary": "#ffffff",
+            "on-surface-variant": "#596961",
+            "secondary-container": "#f2f4f3",
+            "on-tertiary-container": "#22333b",
+            "surface-bright": "#fcfdfc",
+            "inverse-on-surface": "#f2f4f3",
+            "primary": "#5e503f",
+            "outline-variant": "#bdc7c2",
+            "on-tertiary-fixed": "#22333b",
+            "inverse-surface": "#22333b",
+            "on-error-container": "#93000a",
+            "on-tertiary": "#ffffff",
+            "on-primary-container": "#f2f4f3",
+            "surface-container-low": "#f7f8f7",
+            "outline": "#bdc7c2",
+            "tertiary": "#596961",
+            "surface": "#fcfdfc",
+            "on-background": "#22333b",
+            "surface-tint": "#5e503f",
+            "on-surface": "#22333b",
+            "primary-container": "#5e503f",
+            "inverse-primary": "#ddd4cc",
+            "tertiary-fixed": "#f2f4f3",
+            "on-secondary-container": "#40606f",
+            "secondary-fixed": "#f2f4f3",
+            "secondary-fixed-dim": "#bdc7c2",
+            "secondary": "#40606f",
+            "surface-container-lowest": "#f2f4f3",
+            "on-primary-fixed-variant": "#473b2f",
+            "on-primary-fixed": "#f2f4f3",
+            "on-tertiary-fixed-variant": "#596961"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-sm": "0.5rem",
+            "space-md": "0.75rem",
+            "space-lg": "1rem",
+            "gutter": "0.75rem",
+            "margin": "1rem",
+            "space-xl": "1.5rem",
+            "space-xs": "0.25rem"
+          },
+          "fontFamily": {
+            "timestamp": ["Geist Mono"],
+            "body-sm": ["Inter"],
+            "body-md": ["Inter"],
+            "badge-label": ["Inter"],
+            "code-md": ["Geist Mono"],
+            "pane-title": ["Inter"],
+            "section-heading": ["Inter"],
+            "page-title": ["Inter"],
+            "control-label": ["Inter"],
+            "code-sm": ["Geist Mono"]
+          },
+          "fontSize": {
+            "timestamp": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+            "body-sm": ["13px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "badge-label": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "code-md": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "pane-title": ["16px", { "lineHeight": "24px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "section-heading": ["14px", { "lineHeight": "20px", "fontWeight": "600" }],
+            "page-title": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
+            "control-label": ["14px", { "lineHeight": "20px", "fontWeight": "500" }],
+            "code-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 20;
+      font-size: 18px;
+      line-height: 1;
+      user-select: none;
+    }
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: #bdc7c2 #f7f8f7;
+    }
+  </style>
+</head>
+<body class="bg-[#f2f4f3] text-[#22333b] font-body-md text-body-md antialiased h-screen w-screen overflow-hidden flex flex-col">
+<!-- TopNavBar (52px) -->
+<header class="h-[52px] shrink-0 bg-[#f7f8f7] border-b border-[#bdc7c2] flex justify-between items-center w-full px-space-lg">
+<div class="flex items-center gap-space-lg">
+<div class="flex items-center gap-space-sm">
+<span class="material-symbols-outlined text-[#5e503f]" data-icon="hub">hub</span>
+<span class="text-pane-title font-pane-title text-[#22333b]">UniMQ</span>
+</div>
+<div class="h-4 w-px bg-[#bdc7c2]"></div>
+<button class="flex items-center gap-space-sm px-space-md py-space-xs rounded-lg bg-[#fcfdfc] border border-[#bdc7c2] text-control-label font-control-label text-[#22333b] hover:bg-[#f2f4f3] focus:outline-none focus:ring-2 focus:ring-[#40606f] transition-all duration-150 active:scale-[0.98]" type="button">
+<span class="material-symbols-outlined text-[#596961]" data-icon="workspaces">workspaces</span>
+<span>Factory Lab</span>
+<span class="material-symbols-outlined text-[#596961]" data-icon="expand_more">expand_more</span>
+</button>
+<div class="flex items-center gap-space-xs text-body-sm font-body-sm text-[#596961]">
+<span class="text-[#22333b] font-control-label font-medium">Factory broker</span>
+<span>at</span>
+<span class="font-code-sm text-code-sm text-[#22333b]">mqtt.example.test</span>
+</div>
+</div>
+<div class="flex items-center gap-space-md">
+<div class="inline-flex items-center gap-space-xs px-space-md py-space-xs rounded-lg bg-[#fcfdfc] border border-[#bdc7c2] text-[#40606f] text-badge-label font-badge-label">
+<span class="material-symbols-outlined text-[#40606f]" data-icon="check_circle">check_circle</span>
+<span>Connected</span>
+</div>
+</div>
+</header>
+<!-- Main Workspace Shell -->
+<div class="flex flex-1 min-h-0 w-full">
+<!-- SideNavBar (56px) -->
+<nav aria-label="Primary" class="w-[56px] shrink-0 bg-[#f7f8f7] border-r border-[#bdc7c2] flex flex-col items-center py-space-sm gap-space-xs">
+<button aria-label="Connections" class="w-full py-space-sm flex flex-col items-center justify-center gap-space-xs text-[#596961] hover:bg-[#f2f4f3] hover:text-[#22333b] focus:outline-none focus:ring-2 focus:ring-[#40606f] transition-all duration-150 active:scale-[0.98]" title="Connections" type="button">
+<span class="material-symbols-outlined" data-icon="cable">cable</span>
+<span class="text-badge-label font-badge-label sr-only">Connections</span>
+</button>
+<button aria-current="page" aria-label="Workbench" class="w-full py-space-sm flex flex-col items-center justify-center gap-space-xs text-[#473b2f] border-l-2 border-[#5e503f] bg-[#ddd4cc] focus:outline-none focus:ring-2 focus:ring-[#40606f] transition-all duration-150 active:scale-[0.98]" title="Workbench" type="button">
+<span class="material-symbols-outlined" data-icon="terminal">terminal</span>
+<span class="text-badge-label font-badge-label sr-only">Workbench</span>
+</button>
+<button aria-label="History &amp; Search" class="w-full py-space-sm flex flex-col items-center justify-center gap-space-xs text-[#596961] hover:bg-[#f2f4f3] hover:text-[#22333b] focus:outline-none focus:ring-2 focus:ring-[#40606f] transition-all duration-150 active:scale-[0.98]" title="History &amp; Search" type="button">
+<span class="material-symbols-outlined" data-icon="manage_search">manage_search</span>
+<span class="text-badge-label font-badge-label sr-only">History &amp; Search</span>
+</button>
+<button aria-label="Exports" class="w-full py-space-sm flex flex-col items-center justify-center gap-space-xs text-[#596961] hover:bg-[#f2f4f3] hover:text-[#22333b] focus:outline-none focus:ring-2 focus:ring-[#40606f] transition-all duration-150 active:scale-[0.98]" title="Exports" type="button">
+<span class="material-symbols-outlined" data-icon="download">download</span>
+<span class="text-badge-label font-badge-label sr-only">Exports</span>
+</button>
+<button aria-label="Diagnostics" class="w-full py-space-sm flex flex-col items-center justify-center gap-space-xs text-[#596961] hover:bg-[#f2f4f3] hover:text-[#22333b] focus:outline-none focus:ring-2 focus:ring-[#40606f] transition-all duration-150 active:scale-[0.98]" title="Diagnostics" type="button">
+<span class="material-symbols-outlined" data-icon="monitoring">monitoring</span>
+<span class="text-badge-label font-badge-label sr-only">Diagnostics</span>
+</button>
+<div class="mt-auto w-full">
+<button aria-label="Settings" class="w-full py-space-sm flex flex-col items-center justify-center gap-space-xs text-[#596961] hover:bg-[#f2f4f3] hover:text-[#22333b] focus:outline-none focus:ring-2 focus:ring-[#40606f] transition-all duration-150 active:scale-[0.98]" title="Settings" type="button">
+<span class="material-symbols-outlined" data-icon="settings">settings</span>
+<span class="text-badge-label font-badge-label sr-only">Settings</span>
+</button>
+</div>
+</nav>
+<!-- Three Joined Panes -->
+<main class="flex flex-1 min-w-0 bg-[#fcfdfc]">
+<!-- Left Pane (272px): Topic Tree -->
+<section aria-label="Topic tree" class="w-[272px] shrink-0 bg-[#f7f8f7] border-r border-[#bdc7c2] flex flex-col min-h-0">
+<div class="px-space-md py-space-sm border-b border-[#bdc7c2] flex items-center justify-between">
+<h2 class="text-pane-title font-pane-title text-[#22333b]">Topics</h2>
+<span class="text-badge-label font-badge-label text-[#596961]">14 active</span>
+</div>
+<!-- Topic Filter Input -->
+<div class="p-space-sm border-b border-[#bdc7c2]">
+<div class="relative flex items-center">
+<span class="material-symbols-outlined absolute left-space-sm text-[#596961] pointer-events-none" data-icon="filter_list">filter_list</span>
+<input aria-label="Topic filter" class="w-full bg-[#fcfdfc] border border-[#bdc7c2] rounded-lg pl-8 pr-space-sm py-1.5 text-body-sm font-body-sm text-[#22333b] placeholder:text-[#596961] focus:outline-none focus:border-[#40606f] focus:ring-1 focus:ring-[#40606f]" id="topic-filter" placeholder="Topic filter" type="text"/>
+</div>
+</div>
+<!-- Favorites Section -->
+<div class="px-space-sm py-space-sm border-b border-[#bdc7c2]">
+<div class="px-space-xs pb-space-xs flex items-center justify-between">
+<span class="text-badge-label font-badge-label text-[#596961]">Favorites</span>
+</div>
+<button class="w-full flex items-center justify-between px-space-sm py-1.5 rounded-lg text-left hover:bg-[#f2f4f3] focus:outline-none focus:ring-2 focus:ring-[#40606f] transition-colors" type="button">
+<span class="flex items-center gap-space-xs min-w-0">
+<span class="material-symbols-outlined text-[#5e503f]" data-icon="star">star</span>
+<span class="font-code-sm text-code-sm text-[#22333b] truncate">factory/line-1/temperature</span>
+</span>
+</button>
+</div>
+<!-- Expandable Topic Tree -->
+<div class="flex-1 overflow-y-auto p-space-sm space-y-0.5">
+<!-- Inferred Ancestor: factory -->
+<div class="flex items-center gap-space-xs px-space-xs py-1 rounded text-[#596961] hover:bg-[#f2f4f3] cursor-pointer">
+<span class="material-symbols-outlined" data-icon="keyboard_arrow_down">keyboard_arrow_down</span>
+<span class="material-symbols-outlined" data-icon="folder">folder</span>
+<span class="font-code-sm text-code-sm italic">factory</span>
+</div>
+<!-- Inferred Ancestor: line-1 -->
+<div class="pl-space-md">
+<div class="flex items-center gap-space-xs px-space-xs py-1 rounded text-[#596961] hover:bg-[#f2f4f3] cursor-pointer">
+<span class="material-symbols-outlined" data-icon="keyboard_arrow_down">keyboard_arrow_down</span>
+<span class="material-symbols-outlined" data-icon="folder">folder</span>
+<span class="font-code-sm text-code-sm italic">line-1</span>
+</div>
+<!-- Leaf Topics -->
+<div class="pl-space-md space-y-0.5 mt-0.5">
+<button class="w-full flex items-center justify-between px-space-sm py-1.5 rounded-lg bg-[#ddd4cc] text-[#473b2f] text-left focus:outline-none focus:ring-2 focus:ring-[#40606f]" type="button">
+<span class="flex items-center gap-space-xs min-w-0">
+<span class="material-symbols-outlined text-[#473b2f]" data-icon="sensors">sensors</span>
+<span class="font-code-sm text-code-sm font-medium truncate">temperature</span>
+</span>
+<span class="text-timestamp font-timestamp text-[#473b2f]">64 B</span>
+</button>
+<button class="w-full flex items-center justify-between px-space-sm py-1.5 rounded-lg text-[#22333b] hover:bg-[#f2f4f3] text-left focus:outline-none focus:ring-2 focus:ring-[#40606f] transition-colors" type="button">
+<span class="flex items-center gap-space-xs min-w-0">
+<span class="material-symbols-outlined text-[#596961]" data-icon="sensors">sensors</span>
+<span class="font-code-sm text-code-sm truncate">pressure</span>
+</span>
+<span class="text-timestamp font-timestamp text-[#596961]">58 B</span>
+</button>
+</div>
+</div>
+</div>
+</section>
+<!-- Center Pane (Flexible): Messages -->
+<section aria-label="Messages" class="flex-1 min-w-0 bg-[#fcfdfc] flex flex-col min-h-0 border-r border-[#bdc7c2]">
+<!-- Messages Header -->
+<div class="px-space-lg py-space-sm border-b border-[#bdc7c2] flex flex-col gap-space-sm bg-[#f7f8f7]">
+<div class="flex flex-wrap items-center gap-space-md">
+<h1 class="text-page-title font-page-title text-[#22333b] shrink-0">Workbench</h1>
+<div class="h-4 w-px bg-[#bdc7c2] shrink-0"></div>
+<div class="flex flex-wrap items-center gap-space-xs px-space-sm py-space-xs rounded-lg bg-[#fcfdfc] border border-[#bdc7c2] min-w-0">
+<span class="text-badge-label font-badge-label text-[#596961] shrink-0">Scope:</span>
+<span class="font-code-sm text-code-sm text-[#40606f] break-all">factory/line-1/temperature</span>
+</div>
+</div>
+<div class="flex flex-wrap items-center gap-space-sm">
+<button class="inline-flex items-center gap-space-xs px-space-md py-1.5 rounded-lg bg-[#fcfdfc] border border-[#bdc7c2] text-control-label font-control-label text-[#22333b] hover:bg-[#f2f4f3] focus:outline-none focus:ring-2 focus:ring-[#40606f] transition-all duration-150 active:scale-[0.98]" type="button">
+<span class="material-symbols-outlined" data-icon="add_circle">add_circle</span>
+<span>Subscribe</span>
+</button>
+<button class="inline-flex items-center gap-space-xs px-space-md py-1.5 rounded-lg bg-[#fcfdfc] border border-[#bdc7c2] text-control-label font-control-label text-[#22333b] hover:bg-[#f2f4f3] focus:outline-none focus:ring-2 focus:ring-[#40606f] transition-all duration-150 active:scale-[0.98]" id="pause-btn" type="button">
+<span class="material-symbols-outlined" data-icon="pause_circle">pause_circle</span>
+<span id="pause-label">Pause display</span>
+</button>
+<button class="inline-flex items-center gap-space-xs px-space-md py-1.5 rounded-lg bg-[#5e503f] text-[#f2f4f3] text-control-label font-control-label hover:bg-[#473b2f] focus:outline-none focus:ring-2 focus:ring-[#40606f] transition-all duration-150 active:scale-[0.98]" type="button">
+<span class="material-symbols-outlined" data-icon="send">send</span>
+<span>Publish</span>
+</button>
+</div>
+</div>
+<!-- Messages Table -->
+<div class="flex-1 overflow-auto">
+<table class="w-full border-collapse text-left">
+<thead class="sticky top-0 bg-[#f7f8f7] border-b border-[#bdc7c2] z-10">
+<tr class="text-badge-label font-badge-label text-[#596961]">
+<th class="py-space-sm px-space-md font-medium">Time</th>
+<th class="py-space-sm px-space-md font-medium">Topic</th>
+<th class="py-space-sm px-space-md font-medium">Direction</th>
+<th class="py-space-sm px-space-md font-medium">QoS</th>
+<th class="py-space-sm px-space-md font-medium">Retain</th>
+<th class="py-space-sm px-space-md font-medium text-right">Bytes</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-[#bdc7c2]" id="messages-tbody">
+<tr class="bg-[#ddd4cc] text-[#473b2f] cursor-pointer transition-colors" data-row="0">
+<td class="py-space-sm px-space-md font-timestamp text-timestamp text-[#473b2f] whitespace-nowrap">14:22:08.412</td>
+<td class="py-space-sm px-space-md font-code-sm text-code-sm text-[#473b2f] whitespace-nowrap">factory/line-1/temperature</td>
+<td class="py-space-sm px-space-md">
+<span class="inline-flex items-center gap-space-xs text-badge-label font-badge-label text-[#473b2f]">
+<span class="material-symbols-outlined" data-icon="south_west">south_west</span>
+<span>IN</span>
+</span>
+</td>
+<td class="py-space-sm px-space-md font-code-sm text-code-sm text-[#473b2f]">1</td>
+<td class="py-space-sm px-space-md font-code-sm text-code-sm text-[#473b2f]">false</td>
+<td class="py-space-sm px-space-md font-timestamp text-timestamp text-[#473b2f] text-right">64</td>
+</tr>
+<tr class="hover:bg-[#f2f4f3] cursor-pointer transition-colors" data-row="1">
+<td class="py-space-sm px-space-md font-timestamp text-timestamp text-[#596961] whitespace-nowrap">14:22:07.904</td>
+<td class="py-space-sm px-space-md font-code-sm text-code-sm text-[#22333b] whitespace-nowrap">factory/line-1/pressure</td>
+<td class="py-space-sm px-space-md">
+<span class="inline-flex items-center gap-space-xs text-badge-label font-badge-label text-[#40606f]">
+<span class="material-symbols-outlined" data-icon="south_west">south_west</span>
+<span>IN</span>
+</span>
+</td>
+<td class="py-space-sm px-space-md font-code-sm text-code-sm text-[#22333b]">0</td>
+<td class="py-space-sm px-space-md font-code-sm text-code-sm text-[#596961]">false</td>
+<td class="py-space-sm px-space-md font-timestamp text-timestamp text-[#22333b] text-right">58</td>
+</tr>
+<tr class="hover:bg-[#f2f4f3] cursor-pointer transition-colors" data-row="2">
+<td class="py-space-sm px-space-md font-timestamp text-timestamp text-[#596961] whitespace-nowrap">14:22:07.410</td>
+<td class="py-space-sm px-space-md font-code-sm text-code-sm text-[#22333b] whitespace-nowrap">factory/line-1/temperature</td>
+<td class="py-space-sm px-space-md">
+<span class="inline-flex items-center gap-space-xs text-badge-label font-badge-label text-[#40606f]">
+<span class="material-symbols-outlined" data-icon="south_west">south_west</span>
+<span>IN</span>
+</span>
+</td>
+<td class="py-space-sm px-space-md font-code-sm text-code-sm text-[#22333b]">1</td>
+<td class="py-space-sm px-space-md font-code-sm text-code-sm text-[#596961]">false</td>
+<td class="py-space-sm px-space-md font-timestamp text-timestamp text-[#22333b] text-right">64</td>
+</tr>
+<tr class="hover:bg-[#f2f4f3] cursor-pointer transition-colors" data-row="3">
+<td class="py-space-sm px-space-md font-timestamp text-timestamp text-[#596961] whitespace-nowrap">14:22:06.898</td>
+<td class="py-space-sm px-space-md font-code-sm text-code-sm text-[#22333b] whitespace-nowrap">factory/line-1/temperature</td>
+<td class="py-space-sm px-space-md">
+<span class="inline-flex items-center gap-space-xs text-badge-label font-badge-label text-[#5e503f]">
+<span class="material-symbols-outlined" data-icon="north_east">north_east</span>
+<span>OUT</span>
+</span>
+</td>
+<td class="py-space-sm px-space-md font-code-sm text-code-sm text-[#22333b]">1</td>
+<td class="py-space-sm px-space-md font-code-sm text-code-sm text-[#596961]">true</td>
+<td class="py-space-sm px-space-md font-timestamp text-timestamp text-[#22333b] text-right">64</td>
+</tr>
+<tr class="hover:bg-[#f2f4f3] cursor-pointer transition-colors" data-row="4">
+<td class="py-space-sm px-space-md font-timestamp text-timestamp text-[#596961] whitespace-nowrap">14:22:06.405</td>
+<td class="py-space-sm px-space-md font-code-sm text-code-sm text-[#22333b] whitespace-nowrap">factory/line-1/pressure</td>
+<td class="py-space-sm px-space-md">
+<span class="inline-flex items-center gap-space-xs text-badge-label font-badge-label text-[#40606f]">
+<span class="material-symbols-outlined" data-icon="south_west">south_west</span>
+<span>IN</span>
+</span>
+</td>
+<td class="py-space-sm px-space-md font-code-sm text-code-sm text-[#22333b]">0</td>
+<td class="py-space-sm px-space-md font-code-sm text-code-sm text-[#596961]">false</td>
+<td class="py-space-sm px-space-md font-timestamp text-timestamp text-[#22333b] text-right">58</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<!-- Right Pane (368px): Payload Inspector -->
+<aside aria-label="Payload inspector" class="w-[368px] shrink-0 bg-[#f7f8f7] flex flex-col min-h-0">
+<div class="px-space-md py-space-sm border-b border-[#bdc7c2] flex items-center justify-between">
+<h2 class="text-pane-title font-pane-title text-[#22333b]">Payload inspector</h2>
+<span class="px-space-sm py-0.5 rounded bg-[#fcfdfc] border border-[#bdc7c2] font-timestamp text-timestamp text-[#596961]" id="inspector-bytes">64 B</span>
+</div>
+<!-- Topic Metadata -->
+<div class="px-space-md py-space-sm border-b border-[#bdc7c2] bg-[#fcfdfc]">
+<div class="text-badge-label font-badge-label text-[#596961] mb-1">Topic</div>
+<div class="font-code-sm text-code-sm text-[#22333b] break-all" id="inspector-topic">factory/line-1/temperature</div>
+</div>
+<!-- Format Tabs -->
+<div class="px-space-md pt-space-sm border-b border-[#bdc7c2] flex items-center gap-space-xs">
+<button class="inspector-tab px-space-md py-1.5 text-control-label font-control-label text-[#5e503f] border-b-2 border-[#5e503f] focus:outline-none focus:ring-2 focus:ring-[#40606f]" data-tab="structured" type="button">Structured</button>
+<button class="inspector-tab px-space-md py-1.5 text-control-label font-control-label text-[#596961] hover:text-[#22333b] border-b-2 border-transparent focus:outline-none focus:ring-2 focus:ring-[#40606f]" data-tab="raw" type="button">Raw</button>
+<button class="inspector-tab px-space-md py-1.5 text-control-label font-control-label text-[#596961] hover:text-[#22333b] border-b-2 border-transparent focus:outline-none focus:ring-2 focus:ring-[#40606f]" data-tab="hex" type="button">HEX</button>
+</div>
+<!-- Payload Body -->
+<div class="flex-1 overflow-auto p-space-md">
+<pre class="bg-[#fcfdfc] border border-[#bdc7c2] rounded-lg p-space-md font-code-md text-code-md text-[#22333b] overflow-x-auto whitespace-pre" id="payload-content">{
+  "temperature": 23.7,
+  "unit": "°C",
+  "sensorId": "temp-l1-04"
+}</pre>
+</div>
+<!-- Inspector Actions -->
+<div class="p-space-md border-t border-[#bdc7c2] flex items-center justify-end gap-space-sm">
+<button class="inline-flex items-center gap-space-xs px-space-md py-1.5 rounded-lg bg-[#fcfdfc] border border-[#bdc7c2] text-control-label font-control-label text-[#22333b] hover:bg-[#f2f4f3] focus:outline-none focus:ring-2 focus:ring-[#40606f] transition-all duration-150 active:scale-[0.98]" id="copy-btn" type="button">
+<span class="material-symbols-outlined" data-icon="content_copy">content_copy</span>
+<span id="copy-label">Copy</span>
+</button>
+<button class="inline-flex items-center gap-space-xs px-space-md py-1.5 rounded-lg bg-[#fcfdfc] border border-[#bdc7c2] text-control-label font-control-label text-[#22333b] hover:bg-[#f2f4f3] focus:outline-none focus:ring-2 focus:ring-[#40606f] transition-all duration-150 active:scale-[0.98]" type="button">
+<span class="material-symbols-outlined" data-icon="replay">replay</span>
+<span>Replay</span>
+</button>
+</div>
+</aside>
+</main>
+</div>
+<!-- Footer Status Strip -->
+<footer class="bg-[#f2f4f3] border-t border-[#bdc7c2] flex justify-between items-center w-full px-space-lg py-space-xs shrink-0">
+<div class="flex items-center gap-space-md">
+<span class="text-timestamp font-timestamp text-[#40606f]">Connected</span>
+<span class="text-timestamp font-timestamp text-[#596961]">•</span>
+<span class="text-timestamp font-timestamp text-[#596961]">Live capture</span>
+</div>
+<div class="text-timestamp font-timestamp text-[#596961]">
+<span>12.4 msg/s</span>
+</div>
+</footer>
+<script>
+    (function () {
+      const payloads = {
+        structured: '{\n  "temperature": 23.7,\n  "unit": "°C",\n  "sensorId": "temp-l1-04"\n}',
+        raw: '{"temperature":23.7,"unit":"°C","sensorId":"temp-l1-04"}',
+        hex: '7b 22 74 65 6d 70 65 72 61 74 75 72 65 22 3a 32\n33 2e 37 2c 22 75 6e 69 74 22 3a 22 c2 b0 43 22\n2c 22 73 65 6e 73 6f 72 49 64 22 3a 22 74 65 6d\n70 2d 6c 31 2d 30 34 22 7d'
+      };
+
+      const tabs = document.querySelectorAll('.inspector-tab');
+      const payloadContent = document.getElementById('payload-content');
+
+      tabs.forEach(tab => {
+        tab.addEventListener('click', () => {
+          const mode = tab.getAttribute('data-tab');
+          tabs.forEach(t => {
+            t.classList.remove('text-[#5e503f]', 'border-[#5e503f]');
+            t.classList.add('text-[#596961]', 'border-transparent');
+          });
+          tab.classList.remove('text-[#596961]', 'border-transparent');
+          tab.classList.add('text-[#5e503f]', 'border-[#5e503f]');
+          payloadContent.textContent = payloads[mode];
+        });
+      });
+
+      const pauseBtn = document.getElementById('pause-btn');
+      const pauseLabel = document.getElementById('pause-label');
+      let paused = false;
+      pauseBtn.addEventListener('click', () => {
+        paused = !paused;
+        pauseLabel.textContent = paused ? 'Resume display' : 'Pause display';
+      });
+
+      const copyBtn = document.getElementById('copy-btn');
+      const copyLabel = document.getElementById('copy-label');
+      copyBtn.addEventListener('click', () => {
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(payloadContent.textContent).catch(() => {});
+        }
+        copyLabel.textContent = 'Copied';
+        setTimeout(() => {
+          copyLabel.textContent = 'Copy';
+        }, 1200);
+      });
+    })();
+  </script>
+</body></html>

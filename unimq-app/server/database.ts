@@ -1,0 +1,76 @@
+import Database from "better-sqlite3"
+import { eq, sql } from "drizzle-orm"
+import { drizzle } from "drizzle-orm/better-sqlite3"
+import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
+import { resolve } from "node:path"
+
+export const applicationId = 0x554e4d51
+export const schemaVersion = 1
+
+// Migration 001 owns the physical schema, including its constraints and triggers.
+const schemaMigrations = sqliteTable("schema_migrations", {
+  version: integer().primaryKey(),
+  name: text().notNull(),
+  appliedAtMs: integer("applied_at_ms").notNull(),
+})
+
+export function databasePath() {
+  return resolve(process.env.UNIMQ_DB_PATH?.trim() || ".data/unimq.sqlite")
+}
+
+export function openDatabase(path: string, readonly: boolean) {
+  const sqlite = new Database(path, {
+    readonly,
+    fileMustExist: true,
+    timeout: 1000,
+  })
+  try {
+    sqlite.exec(`
+      PRAGMA foreign_keys = ON;
+      PRAGMA trusted_schema = OFF;
+      PRAGMA recursive_triggers = ON;
+      PRAGMA synchronous = FULL;
+      PRAGMA temp_store = MEMORY;
+    `)
+    return sqlite
+  } catch (error) {
+    sqlite.close()
+    throw error
+  }
+}
+
+export function readSchemaVersion(sqlite: Database.Database) {
+  if (
+    sqlite.pragma("application_id", { simple: true }) !== applicationId ||
+    sqlite.pragma("user_version", { simple: true }) !== schemaVersion
+  ) {
+    throw new Error("Unsupported UniMQ database identity or version")
+  }
+
+  const db = drizzle(sqlite)
+  const migration = db
+    .select({ name: schemaMigrations.name })
+    .from(schemaMigrations)
+    .where(eq(schemaMigrations.version, schemaVersion))
+    .get()
+
+  if (migration?.name !== "initial_schema") {
+    throw new Error("Missing UniMQ migration record")
+  }
+
+  return schemaVersion
+}
+
+export function readTableNames(sqlite: Database.Database) {
+  return drizzle(sqlite)
+    .all<{ name: string }>(
+      sql`
+      SELECT name FROM pragma_table_list
+      WHERE schema = 'main'
+        AND type IN ('table', 'virtual')
+        AND name NOT GLOB 'sqlite_*'
+      ORDER BY name
+    `
+    )
+    .map(({ name }) => name)
+}
