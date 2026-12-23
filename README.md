@@ -19,7 +19,7 @@ P0 covers critical correctness and security. P1 completes the core desktop relea
 | ID | Priority | Requirement | Current implementation |
 | --- | --- | --- | --- |
 | F01 | P0 | Manage broker profiles and independent connection lifecycles for MQTT 3.1.1 and 5.0 over TCP, TLS, WS, and WSS. | Save & Connect uses the committed profile revision. The local app supports versioned profile import, independent connection controls, opt-in reconnect, and session resume. |
-| F02 | P0 | Authenticate securely with verified TLS, custom CA file import, mutual TLS, and secure credential storage. | Verified TLS and PEM or DER CA import. Session-only password and mTLS inputs. OS vault integration and full mTLS qualification remain open. |
+| F02 | P0 | Authenticate securely with verified TLS, custom CA file import, mutual TLS, and secure credential storage. | Verified TLS and PEM or DER CA import. Saved passwords use the OS credential store in the local workbench. Client certificate inputs are session-only. Full native mTLS qualification remains open. |
 | F03 | P0 | Add and remove wildcard subscriptions with QoS and broker-confirmed status. | Live wildcard filters with QoS and broker outcomes. Desired filters restore after connection, with broker-confirmed subscription state preserved for recognized resumed sessions. |
 | F04 | P0 | Explore a live, searchable topic hierarchy scoped to each broker profile. | Workbench groups slash-separated topics, highlights incoming activity and shows the latest payload for each observed topic. |
 | F05 | P0 | Inspect structured payloads safely and provide a raw fallback. | Workbench shows the latest payload preview, with JSON formatting and profile-scoped JSON schema validation. |

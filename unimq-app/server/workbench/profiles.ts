@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm"
 import { z } from "zod"
 import { databasePath, openDatabase, readSchemaVersion } from "../database.ts"
 import { ApiError, profile } from "./input.ts"
+import { passwordHandle, passwordVault } from "./password-vault.ts"
 
 type ProfileInput = z.infer<typeof profile>
 export type Sqlite = ReturnType<typeof openDatabase>
@@ -47,6 +48,7 @@ interface ProfileRow {
   username: string | null
   trustSetId: string | null
   passwordSecretId: string | null
+  passwordVaultHandle: string | null
   clientIdentityId: string | null
   websocketSecretId: string | null
   reconnectEnabled: number
@@ -64,8 +66,11 @@ export function isWorkspaceProfile(sqlite: Sqlite, profileId: string) {
 const selection = sql`SELECT p.profile_id AS id, p.display_name AS name, p.current_revision AS revision,
  p.lifecycle, r.host, r.port, r.transport, r.mqtt_version AS protocol, r.websocket_path AS websocketPath,
  r.client_id AS clientId, r.username, r.trust_set_id AS trustSetId, r.password_secret_id AS passwordSecretId,
- r.client_identity_id AS clientIdentityId, r.websocket_secret_id AS websocketSecretId,r.reconnect_enabled AS reconnectEnabled,r.clean_start AS cleanStart,r.session_expiry_s AS sessionExpiry
- FROM broker_profiles p JOIN profile_revisions r ON p.profile_id=r.profile_id AND p.current_revision=r.revision`
+ r.client_identity_id AS clientIdentityId, r.websocket_secret_id AS websocketSecretId,r.reconnect_enabled AS reconnectEnabled,r.clean_start AS cleanStart,r.session_expiry_s AS sessionExpiry,
+ secret.opaque_handle AS passwordVaultHandle
+ FROM broker_profiles p JOIN profile_revisions r ON p.profile_id=r.profile_id AND p.current_revision=r.revision
+ LEFT JOIN profile_secret_refs secret ON secret.profile_id=r.profile_id AND secret.secret_id=r.password_secret_id
+  AND secret.storage_kind='os_vault' AND secret.state='active'`
 
 export function getProfile(sqlite: Sqlite, profileId: string) {
   const row = drizzle(sqlite).get<ProfileRow>(
@@ -75,21 +80,29 @@ export function getProfile(sqlite: Sqlite, profileId: string) {
   return row
 }
 
-export function publicProfile({
-  id,
-  name,
-  revision,
-  host,
-  port,
-  transport,
-  protocol,
-  websocketPath,
-  clientId,
-  username,
-  trustSetId,
-  reconnectEnabled,
-  cleanStart,
-}: ProfileRow) {
+export function savedPasswordHandle(profile: ProfileRow) {
+  return profile.passwordSecretId &&
+    profile.passwordVaultHandle === passwordHandle(profile.passwordSecretId)
+    ? profile.passwordVaultHandle
+    : null
+}
+
+export function publicProfile(record: ProfileRow) {
+  const {
+    id,
+    name,
+    revision,
+    host,
+    port,
+    transport,
+    protocol,
+    websocketPath,
+    clientId,
+    username,
+    trustSetId,
+    reconnectEnabled,
+    cleanStart,
+  } = record
   return {
     id,
     name,
@@ -102,6 +115,7 @@ export function publicProfile({
     clientId,
     username,
     customCa: Boolean(trustSetId),
+    hasSavedPassword: Boolean(savedPasswordHandle(record)),
     reconnect: Boolean(reconnectEnabled),
     persistentSession: !cleanStart,
   }
@@ -193,155 +207,245 @@ function importTrustSet(
 export function saveProfile(
   input: ProfileInput,
   edit?: { id: string; revision: number },
-  workspaceId?: string
+  workspaceId?: string,
+  password?: string
 ) {
-  return withDatabase((sqlite) =>
-    sqlite
-      .transaction(() => {
-        const profileId = edit?.id ?? randomUUID()
-        const previous = edit && getProfile(sqlite, profileId)
-        if (previous && previous.revision !== edit?.revision)
-          throw new ApiError(
-            409,
-            "Broker profile changed. Reload before saving."
+  if (password !== undefined && !input.username)
+    throw new ApiError(400, "Set a username before saving a password")
+  let storedHandle: string | undefined
+  let obsoletePassword: { id: string; handle: string } | undefined
+  const persist = () =>
+    withDatabase((sqlite) =>
+      sqlite
+        .transaction(() => {
+          const profileId = edit?.id ?? randomUUID()
+          const previous = edit && getProfile(sqlite, profileId)
+          if (previous && previous.revision !== edit?.revision)
+            throw new ApiError(
+              409,
+              "Broker profile changed. Reload before saving."
+            )
+          if (
+            (previous?.passwordSecretId && !savedPasswordHandle(previous)) ||
+            previous?.clientIdentityId ||
+            previous?.websocketSecretId
+          ) {
+            throw new ApiError(
+              409,
+              "This profile uses a credential store unavailable to this runtime"
+            )
+          }
+          if (
+            sqlite
+              .prepare(
+                "SELECT 1 FROM connection_generations WHERE profile_id=? AND ended_at_ms IS NULL"
+              )
+              .get(profileId)
+          ) {
+            throw new ApiError(
+              409,
+              "Disconnect the broker before editing its profile"
+            )
+          }
+          const time = Date.now()
+          const revision = (previous?.revision ?? 0) + 1
+          if (!previous)
+            sqlite
+              .prepare(
+                "INSERT INTO broker_profiles VALUES (?, ?, 1, 'active', ?, ?)"
+              )
+              .run(profileId, input.name, time, time)
+          const isSecure =
+            input.transport === "tls" || input.transport === "wss"
+          const isWebsocket =
+            input.transport === "ws" || input.transport === "wss"
+          if (input.caBundle !== undefined && input.caDer !== undefined)
+            throw new ApiError(
+              400,
+              "Specify CA certificates as either PEM or DER"
+            )
+          const ca = input.caDer
+            ? Buffer.from(input.caDer, "base64")
+            : input.caBundle
+          if (!isSecure && ca)
+            throw new ApiError(400, "Custom CA trust requires TLS or WSS")
+          const trustSet = isSecure
+            ? ca
+              ? importTrustSet(sqlite, profileId, ca, time)
+              : ca === ""
+                ? null
+                : (previous?.trustSetId ?? null)
+            : null
+          const websocketPath = isWebsocket
+            ? (input.websocketPath ?? "/mqtt")
+            : null
+          const sameTarget =
+            previous?.host === input.host &&
+            previous.port === input.port &&
+            previous.transport === input.transport &&
+            previous.websocketPath === websocketPath &&
+            previous.username === (input.username ?? null)
+          const passwordSecretId =
+            password === undefined
+              ? sameTarget
+                ? previous.passwordSecretId
+                : null
+              : randomUUID()
+          const handle =
+            passwordSecretId && password !== undefined
+              ? passwordHandle(passwordSecretId)
+              : null
+          if (handle) {
+            sqlite
+              .prepare(
+                `INSERT INTO profile_secret_refs
+          (profile_id,secret_id,purpose,storage_kind,opaque_handle,state,created_at_ms)
+          VALUES (?,?,'mqtt_password','os_vault',?,'active',?)`
+              )
+              .run(profileId, passwordSecretId, handle, time)
+          }
+          const previousHandle = previous && savedPasswordHandle(previous)
+          if (
+            previous?.passwordSecretId &&
+            previousHandle &&
+            previous.passwordSecretId !== passwordSecretId
           )
-        if (
-          previous?.passwordSecretId ||
-          previous?.clientIdentityId ||
-          previous?.websocketSecretId
-        ) {
-          throw new ApiError(
-            409,
-            "This profile uses a credential store unavailable to this runtime"
-          )
-        }
-        if (
+            obsoletePassword = {
+              id: previous.passwordSecretId,
+              handle: previousHandle,
+            }
+          const persistent =
+            input.persistentSession ?? previous?.cleanStart === 0
           sqlite
             .prepare(
-              "SELECT 1 FROM connection_generations WHERE profile_id=? AND ended_at_ms IS NULL"
+              `INSERT INTO profile_revisions
+    (profile_id,revision,host,port,transport,mqtt_version,websocket_path,client_id,username,password_secret_id,
+     trust_mode,trust_set_id,min_tls,clean_start,session_expiry_s,keepalive_s,connect_timeout_ms,
+     reconnect_enabled,reconnect_base_ms,reconnect_max_ms,created_at_ms)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 30, 8000, ?, 1000, 30000, ?)`
             )
-            .get(profileId)
-        ) {
-          throw new ApiError(
-            409,
-            "Disconnect the broker before editing its profile"
-          )
-        }
-        const time = Date.now()
-        const revision = (previous?.revision ?? 0) + 1
-        if (!previous)
-          sqlite
-            .prepare(
-              "INSERT INTO broker_profiles VALUES (?, ?, 1, 'active', ?, ?)"
+            .run(
+              profileId,
+              revision,
+              input.host,
+              input.port,
+              input.transport,
+              input.protocol,
+              websocketPath,
+              input.clientId ??
+                previous?.clientId ??
+                `unimq-${profileId.slice(0, 16)}`,
+              input.username ?? null,
+              passwordSecretId,
+              isSecure ? (trustSet ? "custom" : "system") : "none",
+              trustSet,
+              isSecure ? "1.2" : null,
+              Number(!persistent),
+              input.protocol === "5.0" ? (persistent ? 3600 : 0) : null,
+              Number(input.reconnect ?? Boolean(previous?.reconnectEnabled)),
+              time
             )
-            .run(profileId, input.name, time, time)
-        const isSecure = input.transport === "tls" || input.transport === "wss"
-        const isWebsocket =
-          input.transport === "ws" || input.transport === "wss"
-        if (input.caBundle !== undefined && input.caDer !== undefined)
-          throw new ApiError(
-            400,
-            "Specify CA certificates as either PEM or DER"
-          )
-        const ca = input.caDer
-          ? Buffer.from(input.caDer, "base64")
-          : input.caBundle
-        if (!isSecure && ca)
-          throw new ApiError(400, "Custom CA trust requires TLS or WSS")
-        const trustSet = isSecure
-          ? ca
-            ? importTrustSet(sqlite, profileId, ca, time)
-            : ca === ""
-              ? null
-              : (previous?.trustSetId ?? null)
-          : null
-        const persistent = input.persistentSession ?? previous?.cleanStart === 0
+          if (previous)
+            sqlite
+              .prepare(
+                "UPDATE broker_profiles SET display_name=?, current_revision=?, updated_at_ms=? WHERE profile_id=?"
+              )
+              .run(input.name, revision, time, profileId)
+          if (workspaceId) {
+            if (
+              !sqlite
+                .prepare("SELECT 1 FROM workspaces WHERE workspace_id=?")
+                .get(workspaceId)
+            )
+              throw new ApiError(404, "Workspace not found")
+            if (
+              !sqlite
+                .prepare(
+                  "SELECT 1 FROM workspace_profiles WHERE workspace_id=? AND profile_id=?"
+                )
+                .get(workspaceId, profileId)
+            ) {
+              if (edit)
+                throw new ApiError(
+                  404,
+                  "Broker profile is outside this workspace"
+                )
+              const order = sqlite
+                .prepare(
+                  "SELECT COALESCE(MAX(sort_order), -1) + 1 AS next, count(*) AS total FROM workspace_profiles WHERE workspace_id=?"
+                )
+                .get(workspaceId) as { next: number; total: number }
+              if (order.total >= 100)
+                throw new ApiError(
+                  409,
+                  "This workspace already has 100 connections"
+                )
+              sqlite
+                .prepare("INSERT INTO workspace_profiles VALUES (?, ?, ?)")
+                .run(workspaceId, profileId, order.next)
+              sqlite
+                .prepare(
+                  `UPDATE workspaces SET revision=revision+1,
+             view_state_json=CASE WHEN json_extract(view_state_json, '$.activeProfile') IS NULL
+               THEN json_set(view_state_json, '$.activeProfile', ?) ELSE view_state_json END WHERE workspace_id=?`
+                )
+                .run(profileId, workspaceId)
+            }
+          }
+          if (handle && password !== undefined) {
+            passwordVault.save(handle, password)
+            storedHandle = handle
+          }
+          return publicProfile(getProfile(sqlite, profileId))
+        })
+        .immediate()
+    )
+  let saved: ReturnType<typeof publicProfile>
+  try {
+    saved = persist()
+  } catch (error) {
+    if (storedHandle) removePassword(storedHandle)
+    throw error
+  }
+  if (obsoletePassword)
+    retirePassword(saved.id, obsoletePassword.id, obsoletePassword.handle)
+  return saved
+}
+
+function removePassword(handle: string) {
+  try {
+    passwordVault.remove(handle)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function retirePassword(profileId: string, secretId: string, handle: string) {
+  try {
+    withDatabase((sqlite) => {
+      sqlite
+        .prepare(
+          "UPDATE profile_secret_refs SET state='retiring' WHERE profile_id=? AND secret_id=? AND state='active'"
+        )
+        .run(profileId, secretId)
+      if (removePassword(handle))
         sqlite
           .prepare(
-            `INSERT INTO profile_revisions
-      (profile_id,revision,host,port,transport,mqtt_version,websocket_path,client_id,username,
-       trust_mode,trust_set_id,min_tls,clean_start,session_expiry_s,keepalive_s,connect_timeout_ms,
-       reconnect_enabled,reconnect_base_ms,reconnect_max_ms,created_at_ms)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 30, 8000, ?, 1000, 30000, ?)`
+            "UPDATE profile_secret_refs SET state='retired' WHERE profile_id=? AND secret_id=? AND state='retiring'"
           )
-          .run(
-            profileId,
-            revision,
-            input.host,
-            input.port,
-            input.transport,
-            input.protocol,
-            isWebsocket ? (input.websocketPath ?? "/mqtt") : null,
-            input.clientId ??
-              previous?.clientId ??
-              `unimq-${profileId.slice(0, 16)}`,
-            input.username ?? null,
-            isSecure ? (trustSet ? "custom" : "system") : "none",
-            trustSet,
-            isSecure ? "1.2" : null,
-            Number(!persistent),
-            input.protocol === "5.0" ? (persistent ? 3600 : 0) : null,
-            Number(input.reconnect ?? Boolean(previous?.reconnectEnabled)),
-            time
-          )
-        if (previous)
-          sqlite
-            .prepare(
-              "UPDATE broker_profiles SET display_name=?, current_revision=?, updated_at_ms=? WHERE profile_id=?"
-            )
-            .run(input.name, revision, time, profileId)
-        if (workspaceId) {
-          if (
-            !sqlite
-              .prepare("SELECT 1 FROM workspaces WHERE workspace_id=?")
-              .get(workspaceId)
-          )
-            throw new ApiError(404, "Workspace not found")
-          if (
-            !sqlite
-              .prepare(
-                "SELECT 1 FROM workspace_profiles WHERE workspace_id=? AND profile_id=?"
-              )
-              .get(workspaceId, profileId)
-          ) {
-            if (edit)
-              throw new ApiError(
-                404,
-                "Broker profile is outside this workspace"
-              )
-            const order = sqlite
-              .prepare(
-                "SELECT COALESCE(MAX(sort_order), -1) + 1 AS next, count(*) AS total FROM workspace_profiles WHERE workspace_id=?"
-              )
-              .get(workspaceId) as { next: number; total: number }
-            if (order.total >= 100)
-              throw new ApiError(
-                409,
-                "This workspace already has 100 connections"
-              )
-            sqlite
-              .prepare("INSERT INTO workspace_profiles VALUES (?, ?, ?)")
-              .run(workspaceId, profileId, order.next)
-            sqlite
-              .prepare(
-                `UPDATE workspaces SET revision=revision+1,
-               view_state_json=CASE WHEN json_extract(view_state_json, '$.activeProfile') IS NULL
-                 THEN json_set(view_state_json, '$.activeProfile', ?) ELSE view_state_json END WHERE workspace_id=?`
-              )
-              .run(profileId, workspaceId)
-          }
-        }
-        return publicProfile(getProfile(sqlite, profileId))
-      })
-      .immediate()
-  )
+          .run(profileId, secretId)
+    })
+  } catch {
+    // A failed cleanup must not turn a committed profile save into a failed save.
+  }
 }
 
 export function archiveProfile(profileId: string) {
-  withDatabase((sqlite) =>
+  const archived = withDatabase((sqlite) =>
     sqlite
       .transaction(() => {
-        getProfile(sqlite, profileId)
+        const profile = getProfile(sqlite, profileId)
         if (
           sqlite
             .prepare(
@@ -359,9 +463,13 @@ export function archiveProfile(profileId: string) {
             "UPDATE broker_profiles SET lifecycle='archived', updated_at_ms=? WHERE profile_id=?"
           )
           .run(Date.now(), profileId)
+        return profile
       })
       .immediate()
   )
+  const handle = savedPasswordHandle(archived)
+  if (archived.passwordSecretId && handle)
+    retirePassword(profileId, archived.passwordSecretId, handle)
 }
 
 export const profileBackup = z.strictObject({

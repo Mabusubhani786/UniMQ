@@ -34,6 +34,8 @@ import {
   validateSchemaInput,
 } from "./payload-schema.ts"
 import { formats, structuredPayload } from "./structured-payload.ts"
+import { startLiveExport, stopLiveExport } from "./live-export.ts"
+import { notifyWorkbench, workbenchEvents } from "./updates.ts"
 import { Hono, type Context } from "hono"
 import { z } from "zod"
 import {
@@ -87,6 +89,10 @@ import {
   workspaces,
 } from "./preferences.ts"
 
+const profileWithPassword = profile.extend({
+  password: credentials.shape.password,
+})
+
 const maxBodySize = 9 * 1024 * 1024
 const loopback = new Set(["localhost", "127.0.0.1", "[::1]"])
 let windowStarted = 0
@@ -137,6 +143,11 @@ function profileId(c: Context) {
   return parameter(c, "profileId")
 }
 
+const liveQuery = z.object({
+  selected: id.optional(),
+  message: z.coerce.number().int().positive().optional(),
+})
+
 const routes = new Hono()
 routes.use("*", async (c, next) => {
   c.header("Cache-Control", "no-store")
@@ -172,9 +183,24 @@ routes.use("*", async (c, next) => {
     }
   }
   await next()
+  if (
+    c.res.ok &&
+    ["POST", "PUT", "DELETE"].includes(c.req.method) &&
+    /\/(?:workspaces(?:\/[^/]+(?:\/open)?)?|profiles(?:\/(?:[^/]+|[^/]+\/duplicate))?)$/.test(
+      url.pathname
+    )
+  )
+    notifyWorkbench()
 })
 
 export const workbenchRoutes = routes
+  .get("/events", (c) =>
+    workbenchEvents(
+      c.req.raw.signal,
+      ({ liveOnly }) => !liveOnly,
+      () => true
+    )
+  )
   .get("/embedded-broker", (c) => c.json(embeddedStatus()))
   .post("/embedded-broker", async (c) => {
     await startEmbeddedBroker(await body(c, embeddedBrokerInput))
@@ -227,11 +253,11 @@ export const workbenchRoutes = routes
     })
   )
   .post("/profiles", async (c) => {
-    const { workspaceId, ...endpoint } = await body(
+    const { workspaceId, password, ...endpoint } = await body(
       c,
-      profile.extend({ workspaceId: id.optional() })
+      profileWithPassword.extend({ workspaceId: id.optional() })
     )
-    return c.json(saveProfile(endpoint, undefined, workspaceId), 201)
+    return c.json(saveProfile(endpoint, undefined, workspaceId, password), 201)
   })
   .post("/profiles/save-connect", async (c) => {
     const input = await body(
@@ -239,6 +265,7 @@ export const workbenchRoutes = routes
       z.strictObject({
         profile,
         credentials,
+        rememberPassword: z.boolean().optional(),
         workspaceId: id.optional(),
         target: z
           .strictObject({ id, revision: z.number().int().positive() })
@@ -253,7 +280,12 @@ export const workbenchRoutes = routes
         409,
         "Disconnect the broker before editing its profile"
       )
-    const saved = saveProfile(input.profile, input.target, input.workspaceId)
+    const saved = saveProfile(
+      input.profile,
+      input.target,
+      input.workspaceId,
+      input.rememberPassword ? input.credentials.password : undefined
+    )
     try {
       const connection = await connectProfile(saved.id, input.credentials, {
         revision: saved.revision,
@@ -301,11 +333,13 @@ export const workbenchRoutes = routes
         409,
         "Disconnect the broker before editing its profile"
       )
-    const { revision, ...input } = await body(
+    const { revision, password, ...input } = await body(
       c,
-      profile.extend({ revision: z.number().int().positive() })
+      profileWithPassword.extend({ revision: z.number().int().positive() })
     )
-    return c.json(saveProfile(input, { id: profileId(c), revision }))
+    return c.json(
+      saveProfile(input, { id: profileId(c), revision }, undefined, password)
+    )
   })
   .delete("/profiles/:profileId", (c) => {
     if (connectionStatus(profileId(c)).state !== "disconnected")
@@ -331,11 +365,34 @@ export const workbenchRoutes = routes
   .delete("/profiles/:profileId/connection", async (c) =>
     c.json(await disconnectProfile(profileId(c)))
   )
-  .get("/profiles/:profileId/live", (c) =>
-    c.json(
-      workspaceLive(profileId(c), parse(id.optional(), c.req.query("selected")))
+  .get("/profiles/:profileId/live", (c) => {
+    const { selected, message } = parse(liveQuery, c.req.query())
+    return c.json(workspaceLive(profileId(c), selected, message))
+  })
+  .get("/profiles/:profileId/live/events", (c) => {
+    const key = profileId(c)
+    const { selected, message } = parse(liveQuery, c.req.query())
+    withDatabase((db) => getProfile(db, key), true)
+    return workbenchEvents(
+      c.req.raw.signal,
+      ({ profileId }) => profileId === key,
+      () => workspaceLive(key, selected, message)
     )
-  )
+  })
+  .post("/profiles/:profileId/live/exports/:exportId", (c) => {
+    const key = profileId(c)
+    const exportId = parse(z.uuid(), c.req.param("exportId"))
+    if (connectionStatus(key).state !== "connected")
+      throw new ApiError(
+        409,
+        "Connect the broker before exporting live messages"
+      )
+    return startLiveExport(key, exportId, c.req.raw.signal)
+  })
+  .delete("/profiles/:profileId/live/exports/:exportId", (c) => {
+    stopLiveExport(profileId(c), parse(z.uuid(), c.req.param("exportId")))
+    return c.body(null, 204)
+  })
   .post("/profiles/:profileId/live/start", async (c) => {
     await startWorkspaceLive(profileId(c))
     return c.body(null, 204)

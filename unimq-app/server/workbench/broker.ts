@@ -16,12 +16,17 @@ import {
   type publication,
   type subscription,
 } from "./input.ts"
+import { notifyWorkbench } from "./updates.ts"
+import { passwordVault } from "./password-vault.ts"
+import { stopLiveExport, writeLiveExport } from "./live-export.ts"
+import { jsonPayloadTree, type PayloadNode } from "./structured-payload.ts"
 import { inspectPayload } from "./payload.ts"
 import { routeInbound } from "./routing.ts"
 import { claimBrokerRuntime } from "./ownership.ts"
 import {
   getProfile,
   isWorkspaceProfile,
+  savedPasswordHandle,
   withDatabase,
   type Sqlite,
 } from "./profiles.ts"
@@ -39,18 +44,21 @@ interface Connection {
   workspaceView?: WorkspaceView
 }
 
-interface WorkspaceMessage {
-  id: string
+interface Observation {
   sequence: number
-  topic: string
   receivedAt: number
   qos: number
   retained: boolean
   size: number
-  messages: number
   preview: Buffer
+  summary: string
 }
-
+interface WorkspaceMessage extends Observation {
+  id: string
+  topic: string
+  messages: number
+  recent: Observation[]
+}
 interface WorkspaceView {
   filters: Set<string>
   topics: Map<string, WorkspaceMessage>
@@ -59,12 +67,19 @@ interface WorkspaceView {
   sequence: number
 }
 
-const workspacePreviewBytes = 16 * 1024
 const workspaceTopicLimit = 512
-const workspaceBufferBytes = 2 * 1024 * 1024
+const workspaceBufferBytes = 16 * 1024 * 1024
+const recentMessageLimit = 20
 
 function messageSize(message: WorkspaceMessage) {
-  return message.topic.length * 2 + message.preview.length
+  return (
+    message.topic.length * 2 +
+    message.recent.reduce(
+      (bytes, record) =>
+        bytes + record.preview.length + 2 * record.summary.length + 96,
+      0
+    )
+  )
 }
 
 type ConnectCredentials = z.infer<typeof credentials>
@@ -76,8 +91,8 @@ const runtime = globalThis as typeof globalThis & {
   unimqConnections?: Map<string, Connection>
   unimqRetries?: Map<string, Retry>
 }
-const connections = (runtime.unimqConnections ??= new Map())
-const retries = (runtime.unimqRetries ??= new Map())
+const connections = (runtime.unimqConnections ??= new Map<string, Connection>())
+const retries = (runtime.unimqRetries ??= new Map<string, Retry>())
 const transientCodes = new Set([
   "ECONNREFUSED",
   "ECONNRESET",
@@ -94,7 +109,7 @@ const transientCodes = new Set([
 function cancelRetry(profileId: string) {
   const pending = retries.get(profileId)
   if (pending) clearTimeout(pending.timer)
-  retries.delete(profileId)
+  if (retries.delete(profileId)) notifyWorkbench({ profileId })
 }
 
 function scheduleRetry(
@@ -109,13 +124,14 @@ function scheduleRetry(
     Math.min(30_000, 1000 * 2 ** (attempt - 1)) * (0.8 + Math.random() * 0.4)
   )
   const timer = setTimeout(() => {
-    retries.delete(profileId)
+    cancelRetry(profileId)
     void connectProfile(profileId, auth, { revision, attempt }).catch(() => {
       // The connection lifecycle schedules another attempt only for a transient failure.
     })
   }, delay)
   timer.unref()
   retries.set(profileId, { timer, attempt })
+  notifyWorkbench({ profileId })
 }
 
 type Profile = ReturnType<typeof getProfile>
@@ -177,7 +193,12 @@ function optionsFor(p: Profile, auth: z.infer<typeof credentials>) {
     )
   if (auth.password !== undefined && p.username === null)
     throw new ApiError(400, "Set a username before supplying a password")
-  if (p.passwordSecretId || p.clientIdentityId || p.websocketSecretId)
+  const savedPassword = savedPasswordHandle(p)
+  if (
+    (p.passwordSecretId && !savedPassword) ||
+    p.clientIdentityId ||
+    p.websocketSecretId
+  )
     throw new ApiError(
       409,
       "This profile requires a credential store unavailable to this runtime"
@@ -218,7 +239,9 @@ function optionsFor(p: Profile, auth: z.infer<typeof credentials>) {
     manualConnect: true,
     queueQoSZero: false,
     username: p.username ?? undefined,
-    password: auth.password,
+    password:
+      auth.password ??
+      (savedPassword ? passwordVault.read(savedPassword) : undefined),
     cert: auth.cert,
     key: auth.key,
     pfx: auth.pfx ? Buffer.from(auth.pfx, "base64") : undefined,
@@ -256,6 +279,8 @@ function finish(
 ) {
   if (connections.get(connection.profileId) !== connection) return
   connections.delete(connection.profileId)
+  stopLiveExport(connection.profileId)
+  notifyWorkbench({ profileId: connection.profileId })
   if (connection.connectionOnly) return
   withDatabase((sqlite) =>
     sqlite
@@ -313,27 +338,47 @@ function observe(
     view.bytes -= messageSize(previous)
     view.topics.delete(topic)
   }
-  const message: WorkspaceMessage = {
-    id: previous?.id ?? randomUUID(),
+  const observation: Observation = {
     sequence: ++view.sequence,
-    topic,
     receivedAt: Date.now(),
     qos: packet.qos,
     retained: packet.retain,
     size: payload.length,
-    messages: (previous?.messages ?? 0) + 1,
-    preview: Buffer.from(payload.subarray(0, workspacePreviewBytes)),
+    preview: Buffer.from(payload),
+    summary: payload
+      .subarray(0, 160)
+      .toString("utf8")
+      .replace(/\s+/g, " ")
+      .trim(),
   }
+  const message: WorkspaceMessage = {
+    ...observation,
+    id: previous?.id ?? randomUUID(),
+    topic,
+    messages: (previous?.messages ?? 0) + 1,
+    recent: [observation, ...(previous?.recent ?? [])].slice(
+      0,
+      recentMessageLimit
+    ),
+  }
+  writeLiveExport(connection.profileId, message, payload)
+  while (
+    message.recent.length > 1 &&
+    messageSize(message) > workspaceBufferBytes
+  )
+    message.recent.pop()
   view.topics.set(topic, message)
   view.bytes += messageSize(message)
   while (
     view.topics.size > workspaceTopicLimit ||
-    view.bytes > workspaceBufferBytes
+    (view.topics.size > 1 && view.bytes > workspaceBufferBytes)
   ) {
     const oldest = view.topics.values().next().value!
     view.bytes -= messageSize(oldest)
     view.topics.delete(oldest.topic)
   }
+
+  notifyWorkbench({ profileId: connection.profileId, liveOnly: true })
 
   if (!connection.connectionOnly && payload.length <= payloadLimit) {
     try {
@@ -631,6 +676,7 @@ export async function connectProfile(
         .immediate()
     )
   connections.set(profileId, connection)
+  notifyWorkbench({ profileId })
   const failure: { kind: "unknown" | "transient" | "permanent" } = {
     kind: "unknown",
   }
@@ -764,6 +810,7 @@ export async function connectProfile(
     throw error
   } finally {
     connection.busy = false
+    notifyWorkbench({ profileId })
   }
 }
 
@@ -787,14 +834,44 @@ function live(profileId: string) {
   return connection
 }
 
-export function workspaceLive(profileId: string, selectedId?: string) {
+function inspectObservation(record: Observation) {
+  const payload = inspectPayload(record.preview)
+  let tree: PayloadNode | undefined
+  if (payload.json && record.size === record.preview.length) {
+    try {
+      tree = jsonPayloadTree(payload.json, true)
+    } catch {
+      // Keep the raw preview available when the structured view exceeds its limits.
+    }
+  }
+  return {
+    sequence: record.sequence,
+    receivedAt: record.receivedAt,
+    qos: record.qos,
+    retained: record.retained,
+    size: record.size,
+    truncated: record.size > record.preview.length,
+    payload,
+    tree,
+  }
+}
+
+export function workspaceLive(
+  profileId: string,
+  selectedId?: string,
+  sequence?: number
+) {
   const connection = connections.get(profileId)
   const connected = connection?.state === "connected"
   const view = connected ? connection.workspaceView : undefined
   const topics = [...(view?.topics.values() ?? [])].reverse()
   const selected = topics.find(({ id }) => id === selectedId)
+  const record =
+    selected?.recent.find((message) => message.sequence === sequence) ??
+    selected
   return {
     connected,
+    canStart: connected && !connection.busy && !connection.stopping,
     started: Boolean(view?.started),
     canPublish: connected && !connection.connectionOnly,
     filters: [...(view?.filters ?? [])],
@@ -805,18 +882,27 @@ export function workspaceLive(profileId: string, selectedId?: string) {
       messages: messages ?? 1,
       sequence: sequence ?? 0,
     })),
-    selected: selected
-      ? {
-          id: selected.id,
-          topic: selected.topic,
-          receivedAt: selected.receivedAt,
-          qos: selected.qos,
-          retained: selected.retained,
-          size: selected.size,
-          truncated: selected.size > selected.preview.length,
-          payload: inspectPayload(selected.preview),
-        }
-      : null,
+    selected:
+      selected && record
+        ? {
+            id: selected.id,
+            topic: selected.topic,
+            latestSequence: selected.sequence,
+            ...inspectObservation(record),
+            live:
+              record === selected ? undefined : inspectObservation(selected),
+            recent: selected.recent.map(
+              ({ sequence, receivedAt, qos, retained, size, summary }) => ({
+                sequence,
+                receivedAt,
+                qos,
+                retained,
+                size,
+                summary,
+              })
+            ),
+          }
+        : null,
   }
 }
 
@@ -891,6 +977,7 @@ export async function changeWorkspaceFilter(
     else filters.delete(filter)
   } finally {
     connection.busy = false
+    notifyWorkbench({ profileId, liveOnly: true })
   }
 }
 

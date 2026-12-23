@@ -12,6 +12,7 @@ import { Aedes } from "aedes"
 import { connectAsync } from "mqtt"
 import app from "../server/api.ts"
 import { initializeDatabase } from "../server/migrate.ts"
+import { passwordVault } from "../server/workbench/password-vault.ts"
 import { withDatabase } from "../server/workbench/profiles.ts"
 
 test(
@@ -158,6 +159,24 @@ test(
           payload: emitted.toString("base64"),
           encoding: "base64",
         }
+        const updates = await request(`${b}/live/events`)
+        assert.equal(updates.status, 200)
+        assert.match(
+          updates.headers.get("content-type") ?? "",
+          /^text\/event-stream/
+        )
+        const reader = updates.body?.getReader()
+        assert(reader)
+        t.after(() => reader.cancel())
+        const decoder = new TextDecoder()
+        const readUpdate = async () => {
+          const event = await reader.read()
+          assert.equal(event.done, false)
+          return JSON.parse(decoder.decode(event.value).slice("data: ".length))
+        }
+        assert.deepEqual((await readUpdate()).topics, [])
+        const next = readUpdate()
+        assert.equal(await Promise.race([next, delay(400, "idle")]), "idle")
         const first = await json(`${b}/publishes`, 202, "POST", publication)
         assert.equal(first.state, "acknowledged")
         assert.deepEqual(
@@ -167,11 +186,8 @@ test(
         for (let i = 0; i < 100 && !independentlyReceived.length; i++)
           await delay(20)
         assert.deepEqual(independentlyReceived, [emitted])
-        let liveTopics = await json(`${b}/live`, 200)
-        for (let i = 0; i < 100 && !liveTopics.topics.length; i++) {
-          await delay(20)
-          liveTopics = await json(`${b}/live`, 200)
-        }
+        const liveTopics = await next
+        await reader.cancel()
         const received = liveTopics.topics.find(
           (row: { topic: string }) => row.topic === topic
         )
@@ -367,12 +383,28 @@ test(
           const path = `/profiles/${rejected.profile.id}`
           profiles.push(path)
           assert.match(rejected.error, /broker rejected authentication/i)
+          const secrets = new Map<string, string>()
+          t.mock.method(
+            passwordVault,
+            "save",
+            (handle: string, password: string) =>
+              void secrets.set(handle, password)
+          )
+          t.mock.method(passwordVault, "read", (handle: string) => {
+            const password = secrets.get(handle)
+            assert(password)
+            return password
+          })
+          t.mock.method(passwordVault, "remove", (handle: string) => {
+            secrets.delete(handle)
+          })
           const connected = await json("/profiles/save-connect", 200, "POST", {
             ...input,
             target: {
               id: rejected.profile.id,
               revision: rejected.profile.revision,
             },
+            rememberPassword: true,
             credentials: { allowPlaintext: true, password: "fixture-password" },
           })
           assert.equal(connected.profile.id, rejected.profile.id)
@@ -382,6 +414,16 @@ test(
             (await json(`/workspaces/${settings.id}`, 200)).profiles,
             [connected.profile.id]
           )
+          assert.equal(connected.profile.hasSavedPassword, true)
+          assert.equal(
+            JSON.stringify(connected).includes("fixture-password"),
+            false
+          )
+          await json(`${path}/connection`, 200, "DELETE")
+          const reopened = await json(`${path}/connect`, 200, "POST", {
+            allowPlaintext: true,
+          })
+          assert.equal(reopened.state, "connected")
           const liveFilter = `${namespace}/workspace/#`
           const liveTopic = `${namespace}/workspace/value`
           const retained = '{"value":9007199254740993}'
@@ -447,12 +489,74 @@ test(
             1
           )
           assert.equal(live.selected.payload.text, "updated")
+          const liveUrl = `${path}/live?selected=${live.selected.id}`
+          const exportPath = `${path}/live/exports/${randomUUID()}`
+          const capture = await request(exportPath, "POST")
+          assert.equal(capture.status, 200)
+          const captured = capture.json()
+          for (let index = 0; index < 24; index++)
+            await peer.publishAsync(liveTopic, `{"value":${index}}`, { qos: 1 })
+          const otherTopic = `${namespace}/workspace/other`
+          await peer.publishAsync(otherTopic, emitted, { qos: 1 })
+          for (let attempt = 0; attempt < 50; attempt++) {
+            live = await json(liveUrl, 200)
+            if (
+              live.selected.payload.text === '{"value":23}' &&
+              live.topics.some(
+                (record: { topic: string }) => record.topic === otherTopic
+              )
+            )
+              break
+            await delay(20)
+          }
+          assert.equal(live.selected.recent.length, 20)
+          assert.equal(live.selected.recent.at(-1).summary, '{"value":4}')
+          const earlier = await json(
+            `${liveUrl}&message=${live.selected.recent.at(-1).sequence}`,
+            200
+          )
+          assert.equal(earlier.selected.tree.children[0].text, "4")
+          assert.equal(earlier.selected.live.tree.children[0].text, "23")
+          assert.equal((await request(exportPath, "DELETE")).status, 204)
+          const records = await captured
+          assert.equal(records.length, 25)
+          assert.equal(records.at(-1).topic, otherTopic)
+          assert.deepEqual(
+            Buffer.from(records.at(-1).payload.data, "base64"),
+            emitted
+          )
+          const largeJson = `{"padding":"${"x".repeat(96 * 1024)}","end":{"value":1.0}}`
+          await peer.publishAsync(liveTopic, largeJson, { qos: 1 })
+          for (let attempt = 0; attempt < 50; attempt++) {
+            live = await json(liveUrl, 200)
+            if (live.selected.payload.json === largeJson) break
+            await delay(20)
+          }
+          assert.equal(live.selected.truncated, false)
+          assert.equal(live.selected.payload.json, largeJson)
+          assert.equal(
+            Buffer.from(live.selected.payload.base64, "base64").toString(),
+            largeJson
+          )
+          assert.equal(live.selected.tree.children[1].children[0].text, "1.0")
+          const largeSequence = live.selected.sequence
+          await peer.publishAsync(liveTopic, '{"value":"next"}', { qos: 1 })
+          for (let attempt = 0; attempt < 50; attempt++) {
+            live = await json(`${liveUrl}&message=${largeSequence}`, 200)
+            if (live.selected.live?.payload.text === '{"value":"next"}') break
+            await delay(20)
+          }
+          assert.equal(live.selected.live.payload.text, '{"value":"next"}')
+          assert.equal(live.selected.payload.json, largeJson)
+          assert.equal(live.selected.tree.children[1].children[0].text, "1.0")
+
           assert.equal(
             (await json(`${path}/connection`, 200, "DELETE")).state,
             "disconnected"
           )
           assert.deepEqual(await json(`${path}/live`, 200), {
             connected: false,
+            canStart: false,
             started: false,
             filters: [],
             topics: [],

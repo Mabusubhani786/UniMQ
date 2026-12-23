@@ -23,7 +23,14 @@ import { usePathname, useRouter } from "next/navigation"
 import type { Profile } from "@/components/live/types"
 import { api } from "@/components/live/api"
 import { defaultShortcuts, type Command, type Shortcuts } from "@/lib/shortcuts"
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
 import wordmark from "@/public/unimq-wordmark.png"
 import mark from "@/src-tauri/icons/icon.png"
 
@@ -46,6 +53,13 @@ const navigation = {
 }
 
 const views = Object.keys(navigation) as (keyof typeof navigation)[]
+
+const ScopedProfile = createContext<Profile | undefined>(undefined)
+
+export function useProfileConnection(profile: Profile) {
+  const current = useContext(ScopedProfile)
+  return current?.id === profile.id ? current.connection : profile.connection
+}
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const pathname = usePathname()
@@ -82,11 +96,10 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const [shortcuts, setShortcuts] = useState(defaultShortcuts)
   const commandTrigger = useRef<HTMLButtonElement | null>(null)
   useEffect(() => {
-    const controller = new AbortController()
-    let refreshing = false
+    let controller: AbortController | undefined
     async function load() {
-      if (refreshing) return
-      refreshing = true
+      controller?.abort()
+      controller = new AbortController()
       const signal = controller.signal
       try {
         const [workspace, scoped] = await Promise.all([
@@ -116,15 +129,13 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           setChrome({ ...workspace, path: pathname, profile })
       } catch {
         // The chrome is secondary to the current page.
-      } finally {
-        refreshing = false
       }
     }
-    void load()
-    const timer = setInterval(load, 3000)
+    const events = new EventSource("/api/events")
+    events.onmessage = () => void load()
     return () => {
-      controller.abort()
-      clearInterval(timer)
+      controller?.abort()
+      events.close()
     }
   }, [pathname, profileId])
 
@@ -370,7 +381,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         </SidebarMenu>
       </nav>
       <main id="main-content" className="app-main" tabIndex={-1}>
-        {children}
+        <ScopedProfile.Provider value={profile}>
+          {children}
+        </ScopedProfile.Provider>
       </main>
       <footer className="app-footer">
         <span>

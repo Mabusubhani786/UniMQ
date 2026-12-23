@@ -5,10 +5,10 @@ export function inspectPayload(payload: Buffer) {
       payload
     )
   } catch {}
-  // Keep parsed and display forms bounded. The Base64 representation preserves all bytes.
+  // Keep the original source, including numeric literals and duplicate keys.
   let json: string | undefined
   let format = text === null ? "binary" : "text"
-  if (text !== null && payload.length <= 65536) {
+  if (text !== null) {
     // Validate the JSON grammar without reserializing numbers or duplicate keys.
     try {
       JSON.parse(text)
@@ -18,9 +18,10 @@ export function inspectPayload(payload: Buffer) {
   }
   return {
     format,
-    text: payload.length <= 65536 ? text : null,
+    text,
     json,
     base64: payload.toString("base64"),
-    hex: payload.length <= 65536 ? payload.toString("hex") : null,
+    hex:
+      text === null || payload.length <= 65536 ? payload.toString("hex") : null,
   }
 }

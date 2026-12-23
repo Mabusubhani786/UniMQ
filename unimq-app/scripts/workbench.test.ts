@@ -12,6 +12,7 @@ import {
   structuredPayload,
   comparePayloads,
 } from "../server/workbench/structured-payload.ts"
+import { passwordVault } from "../server/workbench/password-vault.ts"
 import { matchesFilter } from "../server/workbench/input.ts"
 test("local profile operations persist revisions and reject cross-origin writes", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "unimq-workbench-test-"))
@@ -188,6 +189,60 @@ test("local profile operations persist revisions and reject cross-origin writes"
 
   assert.equal((await request(path, "DELETE")).status, 204)
   assert.equal((await request(path)).status, 404)
+})
+
+test("Save keeps only a vault reference and drops it when the broker changes", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "unimq-password-test-"))
+  const previous = process.env.UNIMQ_DB_PATH
+  process.env.UNIMQ_DB_PATH = join(dir, "app.sqlite")
+  t.after(() => {
+    if (previous === undefined) delete process.env.UNIMQ_DB_PATH
+    else process.env.UNIMQ_DB_PATH = previous
+    rmSync(dir, { recursive: true, force: true })
+  })
+  initializeDatabase(process.env.UNIMQ_DB_PATH)
+  const stored = new Map<string, string>()
+  t.mock.method(
+    passwordVault,
+    "save",
+    (handle: string, password: string) => void stored.set(handle, password)
+  )
+  t.mock.method(passwordVault, "remove", (handle: string) => {
+    stored.delete(handle)
+  })
+  const config = {
+    name: "Saved broker",
+    host: "127.0.0.1",
+    port: 1883,
+    transport: "tcp",
+    protocol: "3.1.1",
+    username: "test-operator",
+  }
+  const password = "test-keychain-only-password"
+  const write = (path: string, method: string, data: unknown) =>
+    app.request(`http://127.0.0.1/api${path}`, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    })
+  const saved = await write("/profiles", "POST", { ...config, password })
+  assert.equal(saved.status, 201)
+  const profile = await saved.json()
+  assert.equal(profile.hasSavedPassword, true)
+  assert.equal(JSON.stringify(profile).includes(password), false)
+  assert.deepEqual([...stored.values()], [password])
+  const path = `/profiles/${profile.id}`
+  const renaming = await write(path, "PUT", {
+    ...config,
+    name: "New name",
+    revision: 1,
+  })
+  assert.equal(renaming.status, 200)
+  assert.equal((await renaming.json()).hasSavedPassword, true)
+  const moved = await write(path, "PUT", { ...config, port: 1884, revision: 2 })
+  assert.equal(moved.status, 200)
+  assert.equal((await moved.json()).hasSavedPassword, false)
+  assert.equal(stored.size, 0)
 })
 
 test("JSON Pointer extracts exact literals, recognizes empty keys, and rejects duplicate matches", () => {

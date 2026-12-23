@@ -21,6 +21,18 @@ const maxDepth = 40
 const maxNodes = 4096
 export const formats = ["json", "xml", "yaml", "csv"] as const
 
+export function jsonPayloadTree(text: string, fullPayload = false) {
+  function view(node: ReturnType<typeof jsonView>, label: string): PayloadNode {
+    return node.children?.length
+      ? {
+          label,
+          children: node.children.map(({ key, value }) => view(value, key)),
+        }
+      : { label, text: text.slice(node.start, node.end) }
+  }
+  return view(jsonView(text, fullPayload), "JSON")
+}
+
 export function structuredPayload(
   payload: Buffer,
   format: (typeof formats)[number]
@@ -42,18 +54,7 @@ export function structuredPayload(
   }
 
   if (format === "json") {
-    function view(
-      node: ReturnType<typeof jsonView>,
-      label: string
-    ): PayloadNode {
-      return node.children
-        ? {
-            label,
-            children: node.children.map(({ key, value }) => view(value, key)),
-          }
-        : { label, text: text.slice(node.start, node.end) }
-    }
-    return { format, tree: view(jsonView(text), "JSON") }
+    return { format, tree: jsonPayloadTree(text) }
   }
 
   try {

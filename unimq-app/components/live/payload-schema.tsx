@@ -1,15 +1,19 @@
 "use client"
 
-import { Label } from "@/components/ui/label"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { GooeyInput } from "@/components/ui/gooey-input"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { CodeBlock, CodeBlockContent } from "@/components/ui/code-block"
 import {
-  Collapsible,
-  CollapsibleTrigger,
-  CollapsibleContent,
-} from "@/components/ui/collapsible"
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet"
 import { Button } from "@/components/ui/button"
-import { useActionState, useState } from "react"
+import { startTransition, useActionState, useState } from "react"
 import { api, errorText } from "./api"
 
 interface SavedSchema {
@@ -24,11 +28,14 @@ interface Validation {
 export function PayloadSchema({
   profilePath,
   messagePath,
+  available,
 }: {
   profilePath: string
   messagePath: string
+  available: boolean
 }) {
   const [inferred, setInferred] = useState("")
+  const [search, setSearch] = useState("")
   const [schemas, setSchemas] = useState<SavedSchema[]>([])
   const [validation, setValidation] = useState<Validation>()
   const [status, submit, pending] = useActionState(
@@ -41,9 +48,9 @@ export function PayloadSchema({
         } else if (operation === "save") {
           const name = String(fields.get("name") ?? "").trim()
           if (!name) return "Enter a schema name"
-          const saved = await api<SavedSchema>(messagePath + "/schema", {
+          const saved = await api<SavedSchema>(profilePath + "/schemas", {
             method: "POST",
-            body: JSON.stringify({ name }),
+            body: JSON.stringify({ name, schema: inferred }),
           })
           setSchemas((previous) => [...previous, saved])
           return "Schema saved"
@@ -71,95 +78,164 @@ export function PayloadSchema({
     },
     ""
   )
+  const query = search.trim().toLowerCase()
+  const matches = query
+    ? inferred.split("\n").filter((line) => line.toLowerCase().includes(query))
+    : []
   return (
-    <Collapsible className="form-details">
-      <CollapsibleTrigger
-        render={<Button type="button" variant="ghost" size="sm" />}
-      >
-        JSON schema
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <form className="form-stack" action={submit}>
+    <Sheet
+      onOpenChange={(open) => {
+        if (!open) return
+        setSearch("")
+        setInferred("")
+        setValidation(undefined)
+        const fields = new FormData()
+        fields.set("operation", "infer")
+        startTransition(() => submit(fields))
+      }}
+    >
+      <SheetTrigger
+        render={
           <Button
-            type="submit"
-            name="operation"
-            value="infer"
+            type="button"
             variant="outline"
-            disabled={pending}
-          >
-            Infer JSON schema
-          </Button>
+            size="sm"
+            disabled={!available}
+          />
+        }
+      >
+        Infer JSON schema
+      </SheetTrigger>
+      <SheetContent className="live-payload-sheet gap-0 data-[side=right]:w-full motion-reduce:transition-none">
+        <SheetHeader className="shrink-0 p-4 pr-14">
+          <SheetTitle>Inferred JSON schema</SheetTitle>
+        </SheetHeader>
+        <div className="grid min-h-0 content-start gap-3 overflow-auto px-4 pb-4">
+          <GooeyInput
+            placeholder="Search schema"
+            value={search}
+            onValueChange={setSearch}
+            collapsedWidth={166}
+            expandedWidth={158}
+            expandedOffset={38}
+            className="justify-self-start"
+            classNames={{
+              filterWrap: "h-8",
+              buttonRow: "h-8",
+              trigger: "h-8 px-3",
+              bubble: "size-8",
+              bubbleSurface: "size-8",
+            }}
+          />
+          {pending && !inferred && <p role="status">Inferring schema…</p>}
           {inferred && (
             <>
-              <div className="payload-panel">
-                <pre className="mono" tabIndex={0}>
-                  {inferred}
-                </pre>
-              </div>
-              <Label>
-                Schema name
-                <Input name="name" maxLength={256} />
-              </Label>
-              <Button
-                type="submit"
-                name="operation"
-                value="save"
-                variant="outline"
-                disabled={pending}
-              >
-                Save inferred schema
-              </Button>
-            </>
-          )}
-          <Button
-            type="submit"
-            name="operation"
-            value="list"
-            variant="outline"
-            disabled={pending}
-          >
-            Load saved schemas
-          </Button>
-          {schemas.length > 0 && (
-            <>
-              <Label>
-                Schema
-                <NativeSelect name="schemaId">
-                  {schemas.map((schema) => (
-                    <NativeSelectOption key={schema.id} value={schema.id}>
-                      {schema.name}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              </Label>
-              <Button
-                type="submit"
-                name="operation"
-                value="validate"
-                disabled={pending}
-              >
-                Validate payload
-              </Button>
-            </>
-          )}
-          {status && <p role="status">{status}</p>}
-          {validation && (
-            <div role="status">
-              {validation.valid ? (
-                "Payload matches the schema."
-              ) : (
-                <ul>
-                  {validation.errors.map(({ pointer, expected }, i) => (
-                    <li key={i}>
-                      <code>{pointer || "(root)"}</code> requires {expected}
-                    </li>
-                  ))}
-                </ul>
+              {query && (
+                <p className="text-xs text-muted-foreground" role="status">
+                  {matches.length
+                    ? `${matches.length} matching ${matches.length === 1 ? "line" : "lines"}`
+                    : "No matching schema lines"}
+                </p>
               )}
-            </div>
+              {(!query || matches.length > 0) && (
+                <CodeBlock
+                  size="sm"
+                  className="bg-(--payload-surface) text-[color:var(--payload-ink)]"
+                >
+                  <CodeBlockContent
+                    wrap
+                    aria-label="JSON schema source"
+                    className="max-h-[42vh]"
+                  >
+                    {query ? matches.join("\n") : inferred}
+                  </CodeBlockContent>
+                </CodeBlock>
+              )}
+            </>
           )}
-        </form>
-      </CollapsibleContent>
-    </Collapsible>
+          <form className="grid gap-3" action={submit}>
+            {inferred && (
+              <>
+                <FieldGroup className="gap-2">
+                  <Field>
+                    <FieldLabel htmlFor="inferred-schema-name">
+                      Schema name
+                    </FieldLabel>
+                    <Input
+                      id="inferred-schema-name"
+                      name="name"
+                      maxLength={256}
+                    />
+                  </Field>
+                </FieldGroup>
+                <Button
+                  type="submit"
+                  name="operation"
+                  value="save"
+                  variant="outline"
+                  size="sm"
+                  disabled={pending}
+                >
+                  Save inferred schema
+                </Button>
+              </>
+            )}
+            <Button
+              type="submit"
+              name="operation"
+              value="list"
+              variant="outline"
+              size="sm"
+              disabled={pending}
+            >
+              Load saved schemas
+            </Button>
+            {schemas.length > 0 && (
+              <>
+                <FieldGroup className="gap-2">
+                  <Field>
+                    <FieldLabel htmlFor="saved-payload-schema">
+                      Schema
+                    </FieldLabel>
+                    <NativeSelect id="saved-payload-schema" name="schemaId">
+                      {schemas.map((schema) => (
+                        <NativeSelectOption key={schema.id} value={schema.id}>
+                          {schema.name}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                  </Field>
+                </FieldGroup>
+                <Button
+                  type="submit"
+                  name="operation"
+                  value="validate"
+                  size="sm"
+                  disabled={pending}
+                >
+                  Validate live payload
+                </Button>
+              </>
+            )}
+            {status && <p role="status">{status}</p>}
+            {validation && (
+              <div role="status">
+                {validation.valid ? (
+                  "Payload matches the schema."
+                ) : (
+                  <ul>
+                    {validation.errors.map(({ pointer, expected }, i) => (
+                      <li key={i}>
+                        <code>{pointer || "(root)"}</code> requires {expected}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </form>
+        </div>
+      </SheetContent>
+    </Sheet>
   )
 }

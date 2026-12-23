@@ -1,7 +1,7 @@
 import type { NextConfig } from "next"
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["aedes"],
+  serverExternalPackages: ["aedes", "@napi-rs/keyring"],
   devIndicators: false,
   experimental: {
     mcpServer: false,

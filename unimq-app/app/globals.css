@@ -718,6 +718,14 @@ kbd {
   margin-inline: auto;
   width: 100%;
 }
+.live-workbench,
+.live-payload-sheet {
+  --payload-surface: #0a0908;
+  --payload-ink: #f2f4f3;
+}
+.page-content.live-workbench {
+  max-width: 1536px;
+}
 .screen-header {
   display: flex;
   gap: 12px;

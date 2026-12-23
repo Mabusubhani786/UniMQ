@@ -7,8 +7,8 @@ interface Node {
   children?: { key: string; value: Node }[]
 }
 
-export function jsonView(text: string) {
-  if (text.length > 65536)
+export function jsonView(text: string, fullPayload = false) {
+  if (!fullPayload && text.length > 65536)
     throw new ApiError(413, "Structured views support up to 64 KiB")
   try {
     JSON.parse(text)

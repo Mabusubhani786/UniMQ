@@ -1,0 +1,175 @@
+"use client"
+
+import { Play, Square } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
+import { api, errorText } from "./api"
+
+type SaveWindow = Window & {
+  showSaveFilePicker?: (options: {
+    suggestedName: string
+  }) => Promise<FileSystemFileHandle>
+}
+
+export function LiveExport({
+  root,
+  connected,
+}: {
+  root: string
+  connected: boolean
+}) {
+  const [state, setState] = useState<
+    "idle" | "starting" | "recording" | "stopping"
+  >("idle")
+  const [status, setStatus] = useState("")
+  const [failure, setFailure] = useState("")
+  const capture = useRef<{ id: string; controller: AbortController }>(null)
+
+  useEffect(() => () => capture.current?.controller.abort(), [])
+
+  async function start() {
+    if (capture.current) return
+    const id = crypto.randomUUID()
+    const controller = new AbortController()
+    capture.current = { id, controller }
+    setState("starting")
+    setStatus("")
+    setFailure("")
+    const name = `unimq-live-${new Date().toISOString().replaceAll(":", "-")}.json`
+    let writer: FileSystemWritableFileStream | undefined
+    try {
+      const fileWindow = window as SaveWindow
+      if (fileWindow.showSaveFilePicker) {
+        const file = await fileWindow.showSaveFilePicker({
+          suggestedName: name,
+        })
+        if (controller.signal.aborted) return
+        writer = await file.createWritable()
+      }
+
+      const response = await fetch(`/api${root}/exports/${id}`, {
+        method: "POST",
+        signal: controller.signal,
+        cache: "no-store",
+      })
+      if (!response.ok || !response.body) {
+        const result = await response.json().catch(() => ({}))
+        throw new Error(result.error ?? "Live export could not start")
+      }
+      setState("recording")
+      const chunks: ArrayBuffer[] = []
+      let bytes = 0
+      const reader = response.body.getReader()
+      try {
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          const chunk = new Uint8Array(value).buffer
+          if (writer) {
+            await writer.write(chunk)
+          } else {
+            bytes += chunk.byteLength
+            if (bytes > 16 * 1024 * 1024)
+              throw new Error(
+                "Live export exceeded this browser’s 16 MiB download buffer"
+              )
+            chunks.push(chunk)
+          }
+        }
+      } finally {
+        reader.releaseLock()
+      }
+      if (writer) await writer.close()
+      else {
+        const url = URL.createObjectURL(
+          new Blob(chunks, { type: "application/json" })
+        )
+        const link = document.createElement("a")
+        link.href = url
+        link.download = name
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(url), 5000)
+      }
+      setStatus("Live export saved")
+    } catch (error) {
+      await writer?.abort().catch(() => {})
+      if (
+        !controller.signal.aborted &&
+        !(error instanceof DOMException && error.name === "AbortError")
+      )
+        setFailure(errorText(error))
+    } finally {
+      controller.abort()
+      capture.current = null
+      setState("idle")
+    }
+  }
+
+  async function stop() {
+    const active = capture.current
+    if (!active) return
+    setState("stopping")
+    setFailure("")
+    try {
+      await api(`${root}/exports/${active.id}`, { method: "DELETE" })
+    } catch (error) {
+      if (capture.current === active) {
+        setState("recording")
+        setFailure(errorText(error))
+      }
+    }
+  }
+
+  return (
+    <div className="grid justify-items-end gap-1 text-right">
+      {state === "idle" || state === "starting" ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={start}
+          disabled={!connected || state === "starting"}
+        >
+          {state === "starting" ? (
+            <Spinner
+              data-icon="inline-start"
+              aria-hidden="true"
+              className="motion-reduce:animate-none"
+            />
+          ) : (
+            <Play data-icon="inline-start" />
+          )}
+          {state === "starting" ? "Starting export…" : "Start export"}
+        </Button>
+      ) : (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={stop}
+          disabled={state === "stopping"}
+        >
+          {state === "stopping" ? (
+            <Spinner
+              data-icon="inline-start"
+              aria-hidden="true"
+              className="motion-reduce:animate-none"
+            />
+          ) : (
+            <Square data-icon="inline-start" fill="currentColor" />
+          )}
+          {state === "stopping" ? "Saving export…" : "Stop export"}
+        </Button>
+      )}
+      {(failure || status) && (
+        <p
+          className={`max-w-56 text-xs ${failure ? "text-destructive" : "text-muted-foreground"}`}
+          role={failure ? "alert" : "status"}
+        >
+          {failure || status}
+        </p>
+      )}
+    </div>
+  )
+}

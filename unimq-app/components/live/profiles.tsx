@@ -1,5 +1,6 @@
 "use client"
 
+import { useProfileConnection } from "@/components/workbench/shell"
 import { ChevronDown, Lock, Settings2 } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { brokerTransports } from "@/lib/broker-endpoint"
@@ -22,7 +23,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useActionState, useEffect, useState } from "react"
+import { useActionState, useState } from "react"
 import { GlassDialog, Status } from "@/components/workbench/ui"
 import { api, errorText } from "./api"
 import type { Profile } from "./types"
@@ -61,17 +62,24 @@ export async function connectionCredentials(fields: FormData) {
 export function CredentialFields({
   secure,
   includePassword = true,
+  hasSavedPassword = false,
 }: {
   secure: boolean
   includePassword?: boolean
+  hasSavedPassword?: boolean
 }) {
   return (
     <FieldGroup>
       {includePassword && (
         <Field>
           <FieldLabel>
-            Session password
-            <Input name="password" type="password" autoComplete="off" />
+            Password
+            <Input
+              name="password"
+              type="password"
+              autoComplete="off"
+              placeholder={hasSavedPassword ? "Saved password" : undefined}
+            />
           </FieldLabel>
         </Field>
       )}
@@ -186,6 +194,7 @@ export function ProfileForm({
               profile: input,
               target,
               workspaceId,
+              rememberPassword: Boolean(password),
               credentials: {
                 ...(await connectionCredentials(fields)),
                 password: password || undefined,
@@ -210,8 +219,12 @@ export function ProfileForm({
             method: target ? "PUT" : "POST",
             body: JSON.stringify(
               target
-                ? { ...input, revision: target.revision }
-                : { ...input, workspaceId }
+                ? {
+                    ...input,
+                    revision: target.revision,
+                    password: password || undefined,
+                  }
+                : { ...input, workspaceId, password: password || undefined }
             ),
           }
         )
@@ -311,13 +324,16 @@ export function ProfileForm({
           />
         </Field>
         <Field>
-          <FieldLabel htmlFor="broker-password">Session password</FieldLabel>
+          <FieldLabel htmlFor="broker-password">Password</FieldLabel>
           <Input
             id="broker-password"
             name="password"
             type="password"
             autoComplete="off"
             value={password}
+            placeholder={
+              profile?.hasSavedPassword ? "Saved password" : undefined
+            }
             onChange={(event) => setPassword(event.target.value)}
           />
         </Field>
@@ -557,15 +573,10 @@ export function ProfileConnection({
 }) {
   const router = useRouter()
   const [editing, setEditing] = useState(false)
-  const connected = profile.connection.state === "connected"
+  const connection = useProfileConnection(profile)
+  const connected = connection.state === "connected"
   const waiting =
-    profile.connection.state === "connecting" ||
-    profile.connection.state === "reconnecting"
-  useEffect(() => {
-    if (!waiting && !connected) return
-    const timer = setInterval(() => router.refresh(), 2000)
-    return () => clearInterval(timer)
-  }, [router, waiting, connected])
+    connection.state === "connecting" || connection.state === "reconnecting"
   const [result, submit, pending] = useActionState(
     async (_: string, fields: FormData) => {
       try {
@@ -601,7 +612,7 @@ export function ProfileConnection({
     <div className="form-stack">
       <div className="actions">
         <Status tone={connected ? "good" : "neutral"}>
-          {profile.connection.state}
+          {connection.state}
         </Status>
         <Button
           variant="outline"
@@ -615,6 +626,7 @@ export function ProfileConnection({
         {!connected && !waiting && (
           <CredentialFields
             secure={brokerTransports[profile.transport].secure}
+            hasSavedPassword={profile.hasSavedPassword}
           />
         )}
         <div className="actions">
