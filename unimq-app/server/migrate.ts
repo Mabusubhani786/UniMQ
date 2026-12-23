@@ -2,6 +2,21 @@ import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs"
 import { dirname } from "node:path"
 import { openDatabase, readSchemaVersion } from "./database.ts"
 
+// Drop dependent tables first. The browser never writes these planned ledgers.
+const unusedTables = [
+  "export_manifest_items",
+  "export_checkpoints",
+  "export_segments",
+  "export_profiles",
+  "export_operations",
+  "command_receipts",
+  "metric_buckets",
+  "topic_activity_buckets",
+  "history_clear_operations",
+  "publish_drafts",
+  "recovery_incidents",
+] as const
+
 export function initializeDatabase(path: string) {
   const migration = readFileSync(
     new URL("../app/database/UniMQ_Schema_v1.0.sql", import.meta.url),
@@ -19,13 +34,41 @@ export function initializeDatabase(path: string) {
 
     if (isEmpty) sqlite.exec(migration)
 
-    const version = readSchemaVersion(sqlite)
-    if (
-      sqlite.pragma("integrity_check", { simple: true }) !== "ok" ||
-      sqlite.prepare("PRAGMA foreign_key_check").get()
-    ) {
-      throw new Error("UniMQ database failed its integrity checks")
-    }
+    const version = sqlite
+      .transaction(() => {
+        if (readSchemaVersion(sqlite) === 1) {
+          for (const table of unusedTables) {
+            if (sqlite.prepare(`SELECT 1 FROM "${table}" LIMIT 1`).get()) {
+              throw new Error(
+                `UniMQ migration preserved the database because ${table} contains records`
+              )
+            }
+          }
+          for (const table of unusedTables) {
+            sqlite.exec(`DROP TABLE "${table}"`)
+            sqlite
+              .prepare("DELETE FROM auxiliary_usage WHERE domain=?")
+              .run(table)
+            sqlite
+              .prepare("DELETE FROM auxiliary_budgets WHERE domain=?")
+              .run(table)
+          }
+          sqlite
+            .prepare(
+              "INSERT INTO schema_migrations VALUES (2, 'slim_web_schema', ?)"
+            )
+            .run(Date.now())
+          sqlite.pragma("user_version = 2")
+        }
+        if (
+          sqlite.pragma("integrity_check", { simple: true }) !== "ok" ||
+          sqlite.prepare("PRAGMA foreign_key_check").get()
+        ) {
+          throw new Error("UniMQ database failed its integrity checks")
+        }
+        return readSchemaVersion(sqlite)
+      })
+      .immediate()
 
     return { created: isEmpty, version }
   } catch (error) {

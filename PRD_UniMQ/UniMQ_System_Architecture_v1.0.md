@@ -22,12 +22,12 @@
 6. Secure MQTT connection and TLS architecture
 7. Subscription and publishing lifecycle
 8. Ingestion, topic tree and payload processing
-9. Local data, retention and persistence architecture
-10. Search, copying and file export architecture
+9. Local data and persistence architecture
+10. Copy and extraction architecture
 11. Workspaces and desktop lifecycle
 12. Security architecture and threat model
 13. Resilience, performance and capacity
-14. Observability and operations
+14. Connection and operation status
 15. Future embedded broker, queues, rules and scheduler
 16. Delivery, testing and release gates
 17. PRD traceability and decision register
@@ -35,7 +35,7 @@
 
 ## 1. Architecture Objectives and Principles
 
-UniMQ is a desktop MQTT client, not a hosted broker, cloud control plane or multi-tenant SaaS. Its architecture must safely connect to independent brokers, receive and publish real protocol traffic, inspect potentially hostile payloads, persist bounded local data and export selected information without mixing credentials, targets or records.
+UniMQ is a desktop MQTT client. It connects to independent brokers, receives and publishes MQTT traffic, and inspects live payloads. Protected local configuration supports safe restart and reconnect.
 
 ### 1.1 Architectural quality attributes
 
@@ -43,11 +43,11 @@ UniMQ is a desktop MQTT client, not a hosted broker, cloud control plane or mult
 |---|---|
 | Security | Least-privilege UI; profile-scoped CA trust and client credentials; verified TLS; no silent downgrade; safe parsing; protected secrets and local data |
 | Correctness | Immutable target identity; connection-generation fencing; protocol-aware QoS and session semantics; exact raw bytes and topic paths |
-| Reliability | Durable configuration, atomic history/index changes, bounded recovery, explicit unknown outcomes and accounted overload |
+| Reliability | Durable configuration, bounded recovery, explicit unknown outcomes and accounted overload |
 | Modularity | Domain contracts independent of renderer, MQTT library, database and OS adapters; modules have explicit data ownership |
-| Scalability | Concurrent independent connections; fair scheduling; count/byte/time budgets; bounded parsing/export and incremental rendering |
+| Scalability | Concurrent independent connections; fair scheduling; count/byte/time budgets; bounded previews and parsing, and incremental rendering |
 | Portability | Platform adapters for key storage, filesystem, clipboard, certificate trust, packaging and lifecycle |
-| Operability | Redacted structured events, per-connection counters, recoverable failure categories and safe diagnostic export |
+| Operability | Scoped connection and publish status, redacted errors and recoverable failure categories |
 | Maintainability | Versioned contracts, schema migrations, automated test suites and dependency/security lifecycle |
 
 ### 1.2 Non-negotiable invariants
@@ -55,10 +55,10 @@ UniMQ is a desktop MQTT client, not a hosted broker, cloud control plane or mult
 1. An outbound operation has an explicit, immutable target profile, profile revision where relevant, and live connection generation. UI selection is never an implicit execution target.
 2. A rejected or invalid TLS handshake cannot initiate an unencrypted fallback; custom CA files do not modify global OS trust implicitly.
 3. Only successful MQTT CONNACK makes a session connected. Verified transport and broker authentication are independent state dimensions.
-4. Exact raw payload bytes and exact valid topic names are canonical; display, parsing, extraction and export transformations never rewrite them.
+4. Exact raw payload bytes and exact valid topic names are canonical; display, parsing, and extraction never rewrite them.
 5. MQTT packet IDs are session-scoped, reusable protocol identifiers, not global record IDs. Incoming duplicates are observable; matching payload bytes do not prove duplicates.
 6. QoS acknowledgement does not prove final subscriber consumption. Crash/network ambiguity is represented as unknown, not assumed success or automatic application-level retry.
-7. Local stored data, event queues, search, parsing, logs, streams and pins have finite budgets; bounds include bytes, not only counts.
+7. Local stored data, event queues, live topic previews, parsing and logs have finite budgets; bounds include bytes, not only counts.
 8. Renderer and parser cannot directly access raw credentials, arbitrary filesystem operations, unrestricted sockets or database handles.
 9. A committed persistent record cannot be represented as durable before the actual durable-commit policy is satisfied.
 10. Future features cannot silently change initial-release authorization, listener exposure or automatic send behavior.
@@ -76,21 +76,21 @@ This avoids local HTTP ports, external identity providers, message brokers, Redi
 | ADR-01 Architecture style | Modular monolith, typed ports/adapters, explicit domain services | Simple installation and failure model. Microservices add IPC/network/key management complexity without a confirmed need |
 | ADR-02 Runtime isolation | Sandboxed UI; trusted core; bounded network/event loop and worker execution; separately sandbox hostile parsers where OS/runtime permits | Preserve UI responsiveness and limit untrusted code/data impact |
 | ADR-03 Communication | Versioned typed IPC/commands and bounded internal events; no public REST server | Local trust boundary rather than unnecessary network API |
-| ADR-04 Persistence | Local encrypted SQLite-compatible transactional store with one coordinated writer; bounded readers/snapshots | Atomic history/index/retention, offline operation; alternative embedded transactional engine only if it satisfies same guarantees |
-| ADR-05 Key storage | OS-backed secure vault with random database key and protected client key material; no plaintext fallback | Profile data stays portable only through deliberate export, not raw secrets |
+| ADR-04 Persistence | Local encrypted SQLite-compatible transactional store with coordinated writes and bounded reads | Durable configuration, protected recovery and automation state |
+| ADR-05 Key storage | OS-backed secure vault with random database key and protected client key material | Protect scoped secrets at rest and during connection |
 | ADR-06 TLS | TLS 1.2/1.3 verified path and server identity; system or explicit profile custom CA; optionally approved combined trust | Private CA usable without disabling verification |
 | ADR-07 Flow control | Per-profile fair bounded queues with admission accounting; separate control and message lanes | Prevent noisy connection or slow consumer from freezing application |
 | ADR-08 Delivery | Live observation and protocol outcomes, not universal exactly-once persistence or publish | MQTT and local storage failure boundaries differ |
 | ADR-09 Extensibility | In-process contracts and durable later workflows; optional isolated embedded-broker runtime | Core does not depend on unapproved queue/job/rule semantics |
 | ADR-10 Runtime/framework | Preserve compatible existing runtime if secure; audit before framework migration | Existing codebase not independently inspected. Electron-style sandbox or equivalent native capability model acceptable |
 | ADR-11 Local instance ownership | One writer/application-core owner per OS user data directory; additional launches attach/focus or fail clearly | Avoid concurrent claims and filesystem/DB corruption; multi-window UI shares core |
-| ADR-12 Data protection | Encrypt persistent sensitive history/configuration by default using vetted embedded encryption; protected temp/journals/backups; approve usable fallback before shipping | Stronger recommendation than unresolved PRD Q03; never offer hidden unencrypted downgrade |
+| ADR-12 Data protection | Encrypt persistent sensitive configuration by default using vetted embedded encryption; protected temp/journals/backups; approve usable fallback before shipping | Stronger recommendation than unresolved PRD Q03; never offer hidden unencrypted downgrade |
 
 All ADRs are proposed architecture decisions, not confirmed implementation. P0 safety constraints apply regardless of chosen framework. Do not build custom cryptography, TLS, MQTT protocol engines or SQL encryption.
 
 ### 2.2 Scope boundaries
 
-- **Core:** profiles, TLS and CA import/mTLS, subscriptions, topics, inspection/copy, publish and replay, history, queries, exports, workspace restore, monitoring and desktop distribution.
+- **Core:** profiles, TLS and certificate import, subscriptions, live topics, inspection and copy, publishing, workspace restoration and desktop distribution.
 - **Later:** local broker listener, message queues, conditional rule engine and scheduler. Design extension contracts now, implement only after Q13–Q15 are approved.
 - **Excluded:** cloud sync, users/tenants/roles database, hosted backend, public remote API, remote service administration, arbitrary scripts, third-party telemetry, always-on scheduler service, device provisioning. OS user ownership and remote broker authorization are existing boundaries.
 
@@ -104,7 +104,7 @@ flowchart LR
   UI <-->|MQTT 3.1.1 or 5.0 over TCP TLS WS WSS| B1[External broker A]
   UI <-->|Independent session| B2[External broker B]
   UI <-->|Protected references and key access| K[OS credential store]
-  UI <-->|Explicit import export| FS[OS-authorized local files]
+  UI <-->|Explicit import| FS[OS-authorized local files]
   UI <-->|Local records and settings| S[(Encrypted local store)]
   EC[External MQTT clients] -. Later approved listener .-> LB[Embedded broker runtime]
   UI -. Later lifecycle commands .-> LB
@@ -121,11 +121,9 @@ flowchart TB
     PM["Profiles and session registry"]
     SM["Subscription and publish services"]
     IN["Ingress and event admission"]
-    PJ["Topic and history projections"]
+    PJ["Live topic projection"]
     S["Storage coordinator"]
-    W["Restricted parse/query workers"]
-    E["Export coordinator / bounded writer"]
-    DI["Metrics and redacted diagnostics"]
+    W["Restricted payload parsing workers"]
     A["OS adapters / credential and TLS provider"]
     N["MQTT transport adapter per live session"]
     U <-->|Validated commands and paged deltas| G
@@ -137,19 +135,12 @@ flowchart TB
     SM --> N
     N --> IN
     IN --> PJ
-    PJ --> S
     C --> W
-    C --> E
-    E --> S
     C --> S
-    C --> DI
-    IN --> DI
-    S --> DI
   end
   N <-->|Network per explicit broker profile| B[External MQTT brokers]
   A <-->|OS authorization| K[Key store and trust store]
   S <--> DB[(Local encrypted storage)]
-  E --> F[User-authorized export destination]
 ```
 
 | Boundary | Privileges and restrictions |
@@ -160,7 +151,6 @@ flowchart TB
 | Network adapter | Own broker-specific protocol library instance, sockets and TLS config; only access scoped connection credentials when making connections; emits normalized events |
 | Parse/query workers | Receive bounded message bytes or immutable snapshots; no credentials; no network, shell, arbitrary filesystem or custom script execution. Process sandbox where supported; terminate stuck worker. Worker threads alone are not a security sandbox |
 | Storage coordinator | Sole writer authority; local store and keys; parameterized repository operations. Restricted readers have no arbitrary SQL surfaced to renderer |
-| Export writer | Access only authorized file handle, bounded transformed record stream and stream metadata; no key-store access or arbitrary path concatenation |
 | OS adapters | Mediate key storage, certificate selection, trust, file picking, clipboard, updates and lifecycle. Active UI cannot request retrieval of arbitrary secrets |
 
 A desktop web runtime must enable sandbox and context isolation, disable Node/runtime integration in untrusted renderer, block remote navigation and new windows unless approved, adopt restrictive CSP, deny permissions by default and validate each IPC sender. Native runtimes must provide equivalent capability enforcement. Workers operating without true sandbox isolation remain trusted code and must use hardened parsers; do not misrepresent a thread as containment. Never disable sandbox/web security to fix connectivity.
@@ -179,35 +169,30 @@ Domain logic is organized around capability ownership, with dependency inversion
 
 | Module | PRD | Authoritative data / responsibility | Primary commands/events |
 |---|---|---|---|
-| Profile Management | F01, F11 | Profile ID, display name, revisions, immutable config snapshots, import/export and deletion state | SaveProfile, DuplicateProfile, ImportProfiles, ExportProfiles, DeleteProfile; ProfileChanged |
+| Profile Management | F01, F11 | Profiles, revisions, immutable configuration, imports and deletion state | SaveProfile, DuplicateProfile, ImportProfiles, DeleteProfile, ProfileChanged |
 | Security & Credentials | F02 | Profile-scoped trust/identity versions, vault references, cert metadata, TLS policy | ImportTrust, ImportClientIdentity, RotateCertificate, ForgetSecret; TrustChanged |
 | Connection Manager | F01, F02 | Registry, network generation, session epoch, lifecycle/cancel, negotiated capabilities | Connect, CancelConnect, Disconnect, Reconnect; ConnectionChanged |
 | MQTT Adapter | F01, F03, F07 | Protocol client/session, packet IDs, aliases, QoS handshake, transport callbacks | connect/subscribe/unsubscribe/publish/disconnect; protocol events |
 | Subscription Service | F03 | Desired filter revisions, granted/actual state, session reconciliation | SetSubscriptions, RemoveSubscriptions, SavePreset; FilterOutcome |
-| Publish Service | F07 | Drafts/templates, immutable operation intents, outcome tracking, replay | PreparePublish, Publish, ReplayDraft; PublishOutcome |
-| Ingress & Admission | F04, F08, F10 | Receive event normalization, ordering, bounded fan-out, gaps | MessageObserved, AdmissionRejected, CoverageChanged |
+| Publish Service | F07 | Drafts, templates, immutable publish intents and outcome tracking | PreparePublish, Publish, PublishOutcome |
+| Ingress & Admission | F04 | Receive normalization and bounded live topic updates | MessageObserved, AdmissionRejected |
 | Topic Projection | F04 | Per-profile trie, exact concrete names, latest available reference, counts and heatmap | GetChildren, SearchTopics, PinTopic; TopicDelta |
 | Payload Inspection | F05 | Derived view cache, detection, safe parser, diff/schema/validation | Inspect, Compare, InferSchema, Validate; InspectionReady |
 | Copy & Extraction | F06 | Explicit representation/path evaluation and clipboard mediation | PrepareCopy, CopySelection |
-| History & Retention | F08 | Immutable observations, outbound linkage, ordinary history/pins and quotas | AppendBatch, GetMessage, ClearHistory, PinMessage; HistoryCommitted |
-| Query & Search | F09 | Query plans and cursors, saved searches; derived indexes owned with history | RunSearch, CancelSearch, SaveSearch; QueryPage |
-| Export & Live Stream | F10 | Authorized destination, snapshot selection, stream/segment state and recovery counters | PlanExport, StartExport, StartStream, StopStream; ExportProgress |
 | Workspace & Preferences | F11, F13 | Views, settings, labels, shortcuts and non-secret workspace references | SaveWorkspace, RestoreWorkspace, UpdatePreferences |
-| Persistence Coordinator | F08, F11 | Transaction boundary, migrations, checkpoints, health, key-backed open/close | Transact, ReadSnapshot, Checkpoint, Recover |
-| Observability | F12 | Bounded redacted logs, metrics, error categories and audit outcomes | ReportEvent, GetHealth, PrepareDiagnostics |
+| Persistence Coordinator | F11 | Transaction boundary, migrations, checkpoints, health, key-backed open/close | Transact, ReadSnapshot, Checkpoint, Recover |
 | Desktop Platform | F13 | Instance lock, permission adapters, OS lifecycle, package/update policy | PickFile, PickDestination, WriteClipboard, Shutdown |
 | Later Broker Host | F14 | Local listener runtime and client status | StartLocalBroker, StopLocalBroker |
 | Later Queue | F15 | Queue identity, entries, quotas, claim state if approved | Enqueue, InspectQueue |
 | Later Rules | F16 | Immutable rule revisions, evaluation and routing outcomes | SaveRule, EnableRule, EvaluateObservation |
-| Later Scheduler | F17 | Job plans, occurrence/claim states and execution history | Schedule, CancelJob, ExecuteDueJob |
+| Later Scheduler | F17 | Job plans, occurrence/claim states and execution outcomes | Schedule, CancelJob, ExecuteDueJob |
 
 ### 4.1 Dependency rules
 
 - Presentation → capability gateway → application use cases → domain-owned interfaces. Infrastructure adapters implement these interfaces; domains do not depend on renderer, SQL driver, transport library or file dialog.
 - Connection manager composes credential policy and transport adapter; credential vault does not depend on connection manager. Profile repository may reference trust versions and vault references but never raw dependencies from network code.
-- Ingress publishes immutable observations; topic, history, live stream and later rules subscribe through explicit bounded lanes. Topic explorer is not source of truth for broker access.
-- History owns message writes/index changes. Query/export read via scoped snapshots; no other module writes history records directly.
-- Copy/search/rule evaluation share safe topic/filter and JSON path primitives where their semantics match; version the grammar, do not reuse MQTT subscription options for unrelated query operators.
+- Ingress updates the bounded live topic tree and routes eligible observations to automation through explicit limits. Broker permissions govern access.
+- Copy and rule evaluation share safe topic/filter and JSON path primitives where their semantics match; version the grammar, do not reuse MQTT subscription options for unrelated query operators.
 - Events must not become an unbounded global bus or a hidden circular orchestrator. Use explicit commands for state changes, events for committed/observed facts; synchronous domain invariants stay within transactions. No arbitrary plugin execution in core.
 
 ## 5. Command, Event and Concurrency Architecture
@@ -225,7 +210,7 @@ Domain logic is organized around capability ownership, with dependency inversion
 | operationId / requestId | Stable UI/command correlation and duplicate submission guard; distinct for deliberate new operation |
 | messageId | Immutable local ID per accepted observation; never derived from payload or MQTT packet ID |
 | ingestSeq | Writer-assigned monotonic local ordering key; allows gaps; distinct from wall clock and broker time |
-| exportId / streamId / jobId | Independent lifecycle identities and immutable scopes |
+| jobId | Independent lifecycle identities and immutable scopes |
 | trustRevision / credentialRevision | Versioned trust and identity references captured for attempt |
 
 When commands conflict, serialize per profile or use compare-and-set on the owning entity. Background retries capture explicit profile revision, desired connection intention and generation; verify still current before opening network handles. Delete uses tombstone and generation invalidation before resource cleanup. A new UI selection changes views only.
@@ -302,12 +287,9 @@ type Observation = {
 | Event | Emission point | Reliability and consumers |
 |---|---|---|
 | ConnectionChanged | After authoritative state transition | Sequenced state deltas; renderer detects gaps and fetches snapshot |
-| MessageObserved | Valid MQTT delivery normalized and admitted | Live observation, not durability promise; topic/stream lanes independently account |
-| HistoryCommitted | DB transaction successfully commits under durable storage policy | Authoritative retained-data change, search index coherent within transaction |
-| HistoryGap | Capacity, retention trim or persistence failure | Explicit coverage/counter, reason, time/scope; no invented exact dropped IDs when unknowable |
+| MessageObserved | Valid MQTT delivery normalized and admitted | Live observation, not durability promise; topic and automation processing have separate limits |
 | PublishOutcome | Protocol callback/terminal local failure | Operation state authoritative; late callback cannot overwrite newer target |
 | FilterOutcome | Matching SUBACK/UNSUBACK or uncertainty | Desired and confirmed state separated; per-filter result |
-| ExportProgress | Writer progress/checkpoint | Coalesced UI progress; durable checkpoint distinguishes committed file position |
 | RuleEvaluated / JobOutcome | Later service claim/action result | Versioned and durable according to approved later policy |
 
 Use per-connection ordering on receipt and per-owner ordering of command state. Cross-broker chronology is observed local order, not a broker-global order. Prioritize connection control, ACK handling, cancellation and health over display updates. Coalesce UI deltas only; sequence-gap detection and snapshot resync ensure UI never falsely represents complete ingest. No promise that an in-memory event survives process crash. For later durable cross-module actions use transactionally stored outbox/inbox or same-store atomic transaction, keyed action IDs; do not introduce an external bus for local execution.
@@ -318,7 +300,6 @@ Use per-connection ordering on receipt and per-owner ordering of command state. 
 - One serialized lifecycle lane per profile, one protocol owner per physical session, bounded interconnection fair scheduler; no global lock held during broker handshake.
 - One storage writer lane with bounded transaction batches and priority for config/security/control; read-only snapshots/query worker pool. Never hold write transaction across external effects.
 - Fixed, budgeted parser/query worker pool with cancellation and time limits; process kill/recreate if uncooperative.
-- Separate export writer per active authorized stream within global worker/file-descriptor budget; one writer per destination.
 - Locks ordered by documented ownership; prefer single-writer actors and compare-and-set. Disk/io cancellation checks before commit; committed event cannot be rolled back by UI close.
 - Limit per-profile and aggregate queues by count and bytes; weighted fair scheduling with control lane reserved. See §13 for overload and budgets.
 
@@ -341,7 +322,7 @@ Support protocol 3.1.1 and 5.0 explicitly. Validate host/IP (including IPv6), po
 |---|---|---|
 | CA certificate file | X.509 PEM or DER in compatible .pem, .crt, .cer; bounded CA bundles | Canonical certificate bytes within protected profile-scoped storage, immutable trust version and fingerprint; not a private key |
 | Client certificate / chain | PEM/DER .pem/.crt/.cer as supported | Protected client identity version, chain and metadata; role separate from trust |
-| Client private key | Compatible .key/.pem; encrypted key passphrase where supported | OS vault or key-wrapped authenticated encrypted blob; no raw export or renderer access |
+| Client private key | Compatible .key/.pem; encrypted key passphrase where supported | OS vault or key-wrapped authenticated encrypted blob; restricted to the native core |
 | PKCS#12 identity | Compatible .p12/.pfx with password; select matching key and chain | Parse with vetted library in protected context; protect original/container or extracted key; no implicit global import |
 | Username/password, key passphrase | Secret value validated/accepted by scoped use | Vault-backed reference or session-only memory; no plaintext DB/log/config |
 | Trust mode | System-only or custom-only proposed baseline; combined trust Q01 | Stored on profile revision; never hidden widening of trust |
@@ -468,7 +449,7 @@ Single shared exact-name/filter validator for protocol-compatible contexts. Publ
 - Compare desired and actual after connection/session negotiation. On fresh accepted session, subscribe desired filters once using current revisions; on consistent resumed session, reconcile additions/removals/options and uncertainty. Do not restore removed filters.
 - Pending packet correlation maps packet ID to generation + batch + each filter revision; SUBACK results may differ by filter; actual granted QoS may be lower than requested. UNSUBACK semantics depend on protocol. Unknown acks logged safely, stale acks ignored or reconciled without overriding current intent.
 - Duplicate identical request is no-op/coalesced for same current revision. Deliberate option/QoS update changes revision; overlapping filters remain allowed and may produce repeated observations.
-- On connection loss mark outstanding ack uncertain; on reconnect reconcile desired state instead of treating prior UI status as authoritative. No deletion of history due to unsubscribe.
+- On connection loss mark outstanding ack uncertain; on reconnect reconcile desired state instead of treating prior UI status as authoritative.
 
 ### 7.4 Publish operation model and sequence
 
@@ -479,7 +460,7 @@ sequenceDiagram
   participant C as Connection Manager
   participant M as MQTT Adapter
   participant B as Broker
-  participant H as History/Operations
+  participant H as Publish operations
   U->>P: Publish(explicit profile, generation, topic, bytes, QoS)
   P->>C: Verify current target, negotiated limits
   P->>P: Freeze validated intent and reserve op ID
@@ -511,44 +492,19 @@ sequenceDiagram
 
 - QoS 0 has no positive broker PUBLISH ack; record submission/sent status as observable by client only. QoS 1 may duplicate; QoS 2 protocol guarantees apply within MQTT exchange, not downstream business processing or across arbitrary app-level retries.
 - Apply bounded publish queue, protocol in-flight/packet limits and current connection fences. No implicit offline publish queue in core. Retained zero-byte publish can remove retained broker message; require explicit preview/confirmation recommended. Validate MQTT 5 property multiplicity/length/type and negotiated capability; no 5.0 properties sent with 3.1.1.
-- Replay creates draft with exact bytes and operator-reviewed destination/retain/expiry; no replay automatically from history or restart. Distinguish original properties from reusable properties. Protocol retransmission of existing compatible session is separate from app-level resubmission.
 - If durable operation ledger enabled, record immutable intent before external send and outcome afterward. Crash after send before outcome = unknown; transaction cannot include external broker. At restart do not resend reserved/submitted/unknown operations automatically (only broker protocol's valid resumption). Accepted new sends have a new operation ID. If ledger unavailable, respect storage policy and do not claim persistence.
 
 ## 8. Ingestion, Topic Tree and Payload Processing
 
 ### 8.1 Receive data plane
 
-```mermaid
-flowchart LR
-  A[Protocol adapter] --> B[Validate envelope and resolve alias]
-  B --> C[Admission and sequence]
-  C --> D[Bounded history lane]
-  C --> E[Bounded topic projection]
-  C --> F[Explicit live stream lane]
-  C -. Later .-> R[Rule evaluation lane]
-  D --> S[(Transactional history)]
-  S --> Q[Search and snapshot export]
-  E --> U[Coalesced paged UI]
-  S --> P[On-demand parse worker]
-  P --> U
-  C --> X[Coverage and overload metrics]
-```
-
-1. Protocol stack validates framing/limits; copy or transfer immutable received bytes at callback boundary. Use actual topic alias mapping; reject invalid alias/frame per protocol; never create empty-name topic from missing alias.
-2. Attach profile/generation/session context, stable observation ID, ingest order, UTC observation time, direction, QoS, retain/DUP and bounded protocol metadata. No synchronous parsing or filesystem writes in network callback.
-3. Admission atomically reserves count/bytes for canonical buffer, with bounds per profile and global. Track observation versus admission versus each consumer. Stream and history decisions are distinct; a UI update does not prove persistence.
-4. Fan-out immutable references, not unbounded copied payloads. Each sink has independent queue budgets and release accounting. Avoid leaked refcounts; evicted display pointer never retains all raw bytes.
-5. History commits records and indexes/retention atomically; topic projection consumes observed facts and latest availability information. Search reflects retained data, not all broker traffic.
-6. Live stream uses explicit scoped subscription to admission events; later rules only if enabled. Each consumer reports accepted, processed, skipped, failed and uncertain coverage.
-7. Render latest topic deltas in batches; snapshot and gap markers for renderer reconnect/out-of-sequence UI.
-
-MQTT acknowledgements are managed by adapter. Libraries may acknowledge before local persistence; hence QoS is not guaranteed durable capture. If later product requires acknowledging only after durable receipt, explicitly choose adapter support and crash/retry semantics, negotiate with broker, evaluate latency/storage constraints and obtain approval. For current architecture, measure app-local gaps and distinguish broker-observed/unknown messages from known drops; never estimate unseen packets as exact lost count.
+Scope each observed MQTT message to its active connection generation and exact topic. Update the latest per-topic preview and counts in bounded memory. Publish small scoped UI deltas and allow the renderer to refresh from a snapshot after a missed update. Route eligible messages to enabled local queues through their own bounded, transactional rules.
 
 ### 8.2 Topic projection
 
-Use per-profile radix/trie of exact slash-separated topic levels with flags for concrete observed topic and inferred ancestry. Empty segments are legitimate; placeholder labels only in view. Node key = profile + full exact topic (or internal immutable surrogate with uniqueness on exact bytes), not display label. Store aggregate descendants/counts, latest available observation reference, last-seen wall time, activity buckets and explicit coverage. Topic node may hold value and children. Bound total nodes, depth, labels, activity bins, cached message bytes and expansion page size; evict inactive unpinned projection metadata by explicit policy, preserve history availability and rehydrate from retained data on demand. Do not infer full broker inventory.
+Use a scoped tree of exact slash-separated MQTT topic levels. Preserve empty segments and distinguish observed topics from inferred ancestry. Each topic keeps its latest preview and observed count in bounded memory. Reset the live tree on a new connection.
 
-Update incrementally on observation; coalesce repeated display invalidations by node. Keep observed count distinct from retained count; after clear retain counters only if policy says observational totals, label scope. Latest observed metadata may reference evicted payload; show unavailable rather than wrong latest bytes. Pin metadata has finite budget and is separate from persistent message pin.
+Update incrementally on observation and coalesce display invalidations by node. Label counts as observed within the active connection and indicate when a payload preview is truncated.
 
 ### 8.3 Payload pipeline and parser isolation
 
@@ -563,9 +519,9 @@ Update incrementally on observation; coalesce repeated display invalidations by 
 | Cache | Key = messageId + mode + parser version + limits; bounded LRU-by-bytes, cancelled on stale view generation |
 | Copy | Selected stable record/property and explicit representation; type-preserving JSON literal, raw text or lossless binary |
 
-No eval, dynamic code generation, object constructors, JS/HTML execution, network/file schema resolution, XML external entity/DTD/XInclude access, unsafe YAML tags or unbounded aliases. Reject dangerous XML features even if input is well formed. Use validated data objects resistant to prototype pollution, duplicate key ambiguity and precision truncation; preserve numeric token/source where needed. Regex uses safe engine or enforced isolation/time budget. Strict JSONPath/query subset; no script expressions or remote refs. If parse error, budget breach or worker crash, report specific state and offer raw view; connection remains independent. Worker privilege restrictions enforced by OS/runtime; parser not permitted to access vault/export paths.
+No eval, dynamic code generation, object constructors, JS/HTML execution, network/file schema resolution, XML external entity/DTD/XInclude access, unsafe YAML tags or unbounded aliases. Reject dangerous XML features even if input is well formed. Use validated data objects resistant to prototype pollution, duplicate key ambiguity and precision truncation; preserve numeric token/source where needed. Strict JSONPath/query subset; no script expressions or remote refs. If parse error, budget breach or worker crash, report specific state and offer raw view; connection remains independent. Worker privilege restrictions enforced by OS/runtime; parser not permitted to access the vault or filesystem.
 
-## 9. Local Data, Retention and Persistence Architecture
+## 9. Local Data and Persistence Architecture
 
 ### 9.1 Store and encryption strategy
 
@@ -575,7 +531,7 @@ Proposed embedded SQLite-compatible relational transactional engine with full ve
 - Use actual per-connection constraint enforcement (foreign keys), parameterized statements, strict type/range checks, uniqueness, CAS revisions and UTC/sequence sort keys. Scope all repository queries by profile or explicit authorized scope.
 - Store payload bytes as BLOB with byte size and integrity metadata. Avoid serializing every BLOB to Base64 within storage. If later chunked blob store justified by measurements, require atomic metadata/manifest and crash-safe cleanup before adopting it.
 - Vault-managed random per-data-store key; no static/default password, plaintext key in config, or custom cryptography. OS access control for all DB, WAL/journal, temp, backup and vault files; verify encryption coverage, including indexes and crash recovery. Key unavailable: lock persistent data and report; session-only volatile mode only with clear operator consent, no overwrite of inaccessible DB.
-- Backups/migrations retain encryption and version; use engine-supported consistent backup, not copy a live DB file alone in WAL mode. Backup unlock/recovery/export policy Q03/Q11; no silent cloud sync. Treat key loss as real loss; no recovery promise without approved process.
+- Backups/migrations retain encryption and version; use engine-supported consistent backup, not copy a live DB file alone in WAL mode. Backup unlock and recovery policy Q03/Q11; no silent cloud sync. Treat key loss as real loss; no recovery promise without approved process.
 - OS directory ownership and symlink/network-volume restrictions; lock data directory across instances. Permissions applied before writing secrets. Secure-erasure limits documented: logical delete does not guarantee physical sanitization on journaling/SSD storage.
 
 ### 9.2 Logical schema inventory
@@ -589,99 +545,38 @@ Physical schema, migrations, exact SQL types/DDL and table allocation belong to 
 | credential_refs | scoped secret ID, owner profile/role, lifecycle pending/active/retiring; no plaintext |
 | desired_subscriptions / presets | profile + exact filter + revision or preset ID; desired vs effective runtime status separate |
 | connection/session metadata | profile + generation/sessionEpoch; actual status runtime-authoritative, historical records never boot as live |
-| message_observations | messageId PK, profile, generation/session, unique local sequence, exact topic, raw BLOB, observedAt, direction, QoS, retain, protocol metadata, bytes; no payload mutation |
 | publish_operations | operationId PK, immutable target and intent bytes/ref, status/version, correlation; separate from received observation |
-| topics / topic_pins | profile + exact topic unique; inferred vs concrete, optional latest record reference; counters labeled by coverage; topic pins bounded |
-| message_pins | pinId, messageId, owner profile; independent quota and lifecycle; raw bytes cannot disappear while pinned unless explicit clear |
-| retention_policies / usage | scoped count/byte/age caps, pin budget, transactional usage counters; consistency audit |
-| query_presets / derived_index | scoped query grammar/version; index updates atomic with retained records; no dangling plaintext index |
 | workspaces / settings | stable IDs, version, allowed references, user preferences/drafts policy |
-| export_operations / segments | stream/export ID, scope, format version, protected destination/checkpoint metadata, counters, status; no raw external file handle persisted |
-| diagnostic_records / recovery markers | bounded safe logs, operation IDs, checkpoint/migration result, gaps; no raw secrets |
 | later queues/rules/jobs/outbox | distinct logical ownership, IDs/revisions/claim state; approved durable policy required before migration |
 
-All dependent records must reference correct profile. Composite FK or invariant-checked relation prevents a message from profile A being pinned/linked as B. Uniqueness compares exact MQTT strings (binary/exact collation, validate encoding); not case-insensitive display names. Sequence and wall-clock timestamps are distinct. Candidate indexes: (profileId, sequence), (profileId, exactTopic, sequence), (profileId, observedAt, sequence), (profileId, direction/QoS, sequence), owner/revision keys and retention candidates. Add text index only after verifying encrypted index coverage, semantics and storage budget.
+All dependent records must reference the correct profile. Use scoped keys and exact collation for MQTT strings. Keep event ordering separate from wall-clock timestamps.
 
-### 9.3 Transaction boundaries and retention
+### 9.3 Transaction boundaries
 
 | Operation | Atomic scope |
 |---|---|
 | Profile save | Validate revision/CAS, write config and references, update version; connect only after commit |
-| History batch | Insert exact record(s), maintain index/counters/topic persistence as applicable, evict required ordinary history, update coverage in same transaction |
-| Pin / unpin | Verify scoped record available, check pin bytes/count, establish/remove retention protection and counters atomically |
-| Clear history | Scoped clear intent and generation/cutoff; delete ordinary or approved inclusive data plus indexes/counters atomically in bounded batches; UI shows in-progress and coverage |
 | Profile deletion | CAS tombstone and disable new work; invalidate lifecycle, complete approved dependent deletion/reassignment workflows; retire vault refs after no consumers |
 | Settings migration | Versioned migration transaction and protected backup, schema validation; failure rolls back or restores consistent prior image |
 | Later route/job ledger | Durable intent and outcome transition with operation idempotency; external effects are separate and uncertain after crash |
 
-Implement per-topic count/bytes, per-profile if configured and global ordinary count/bytes/age; pin budget independent. Indices/logs/temp/WAL/backup count toward physical disk reserve. Choose deterministic oldest unpinned ordinary sequence for eviction after per-topic enforcement then globally. Pinning a record protects its bytes, but ordinary membership can expire separately; pinned data not an unlimited exception. Eviction, clear, index, reference and quota changes are atomic with bounded writer batches. For clear, define linearization point (writer sequence watermark); messages admitted after it are new history. Prevent stale loaders/caches from resurrecting deleted data; invalidate read model generation.
-
-If per-topic limit 50 and 60 observations without tighter byte/age/global caps, latest 50 ordinary records retained. If larger limits exceeded, report reason/coverage. Storage errors fail transaction; no partial record/index visibility. Retention janitor rechecks usage after crash; use bounded work to avoid writer lock starvation. Reserve physical free space for journal/checkpoint/migration; stop durable admission before exhaustion; do not call unbounded vacuum on ingest path.
-
 ### 9.4 Data lifecycle and recovery
 
-Bootstrap: obtain instance ownership → unlock approved vault → open protected store → verify schema/version → recover/check consistency → migrate only supported version → restore metadata/index and bounded topic cache → mark historical state as non-live → enable commands. Corrupt/incompatible DB remains preserved/quarantined; do not overwrite with empty one. Use repair/export only via explicit operator-approved path. Startup incomplete-operation recovery: mark unknown sends, incomplete streams and pending credential references; safely reconcile staged operations. Historical connected flags are display evidence only. Memory-only mode has separate bounded ring/history store and clear status; data not promised after exit. Do not silently transition to memory-only after durable error.
+Bootstrap by obtaining instance ownership, opening the protected store, verifying and migrating the schema, and restoring saved configuration. Preserve an incompatible or unreadable database for recovery. Mark ambiguous interrupted sends for review and derive current connection status from the live runtime.
 
+## 10. Copy and Extraction Architecture
 
-## 10. Search, Copying and File Export Architecture
+### Scoped clipboard operations
 
-### 10.1 Query contract and execution
-
-- Logical QuerySpec: grammarVersion, explicit allowed profile IDs, topic filter, payload mode/condition, dates/timezone conversion, QoS, direction, sort, page size and cursor. Validate against approved grammar; default AND across categories recommended, explicit OR AST if supported. Preserve case and MQTT filter rules. Use UTC half-open date intervals [start,end) internally, show user timezone. Text/regex/JSON conditions clearly state decoding and type semantics.
-- Compile validated AST to parameterized predicates, never string-interpolated SQL. Push exact scope/time/metadata predicates first; use suitable indexes and bounded prefix candidate sets where mathematically correct, then exact MQTT matcher. JSON/path/regex evaluation may require residual scan with bounded time/bytes and worker isolation; no unbounded regex or executable expression.
-- Use stable keyset pagination (e.g., observation sequence + ID) rather than shifting OFFSET for live data; bind cursor to scope/query revision and snapshot watermark. A high watermark alone is not a snapshot against deletion. Use bounded read transaction or explicit materialized ID manifest within quota, or report records that vanished before retrieval. If result expired/evicted, show refresh, not wrong substitute. Query completion distinguishes full match set from partial candidate scan/timeout.
-- Cancel superseded query generation and release readers. Search history and live retained memory through the same filter contract and clearly identify coverage; cross-profile search only explicit selection. Saved queries persist configuration, not raw result cache; sensitive query text encrypted. Highlight matches in inert text with bounded segments, no injected markup.
-- Numeric compare uses typed/lossless semantics; invalid or ambiguous parse produces nonmatch/error status per approved grammar. Index regeneration/version change must not silently change result coverage.
-
-### 10.2 Copy and extraction
-
-CopyService takes a scoped message/branch selector, stable message IDs or snapshot, mode (topic, original text, formatted, JSON literal, key/path, decoded bytes representation, branch bundle) and size budget. Resolve exact selected source at preparation and return preview token tied to hash/version; subsequent clipboard operation uses prepared content or reports stale/evicted record. No current-message race. Access mediated via OS clipboard API. Raw binary to text clipboard uses lossless HEX/Base64; exact byte file export available. Structured branch export includes profile identity, topic path, payload type/encoding, coverage and relevant metadata. Clipboard is an intentional data disclosure and unavailable/oversize errors are visible.
-
-### 10.3 Snapshot export
-
-```mermaid
-sequenceDiagram
-  actor U as Operator
-  participant X as Export Coordinator
-  participant Q as Query/Snapshot
-  participant F as OS File Adapter
-  participant W as Writer
-  U->>X: Prepare export(scope, filters, format)
-  X->>Q: Bounded consistent snapshot or manifest
-  Q-->>X: Coverage and bounded plan
-  X-->>U: Preview format, transforms, count/size
-  U->>F: Select destination and confirm overwrite
-  F-->>X: Scoped handle
-  X->>W: Start immutable export plan
-  loop bounded pages
-    Q-->>W: Exact selected records
-    W->>W: Encode and write temporary file
-  end
-  W->>W: Flush, verify completeness, close
-  W->>F: Safe same-filesystem commit/replace
-  W-->>U: Complete or explicit partial/error
-```
-
-- Prepare scoped plan and confirm path, schema version, lossless vs transformed representation, overwrite and estimated count/size. Do not claim exact count if budgeted query incomplete.
-- Snapshot read has bounded lifetime to avoid WAL expansion. For large export, use manifest within quota or chunked acquisition with documented unavailable-record reporting; no silent changes to included set after clear/eviction. Reserve budget for protected snapshot spool if approved. Explicit partial result if record inaccessible.
-- Create exclusive temporary file in authorized destination directory using safe handle and same filesystem; no symlink/reparse traversal or unsafe overwrite. Validate destination and ancestry with OS-safe primitives, avoid check-then-open races; path only from trusted selection, no shell. Flush according to durability contract, close, atomically rename/replace where supported and verify. Where filesystem cannot supply guarantee, report limitation rather than claim atomic commit; use new destination or explicit policy.
-- On failure/cancel, preserve existing destination; mark/delete temporary artifact per recovery policy; never present incomplete output as final complete JSON. OS permission denial, locked file, disk-full, target removal and concurrent writer conflicts receive classified errors.
-
-### 10.4 Live streaming and rotation
-
-Per stream, immutable source scope/filter/encoding and authorized destination. Subscribe after successful start; mark start watermark and coverage. Independent bounded writer queue, per-record encoding and write accounting. NDJSON: one complete object per newline, escape embedded newlines; retain bytes through explicit base64/hex encoding and metadata. For JSON document export, close complete document once; do not append independent JSON objects as a valid array without framing. CSV: proper quoting/encoding, explicit safe-spreadsheet transformation for formula-like cells (including dangerous leading whitespace/control chars), label transformed vs lossless export. Raw: exact single payload; for multiple messages use approved framed/multi-file contract preserving scope, not ambiguous concatenation.
-
-State: Preparing → Running → Stopping → Completed; Error/Interrupted/Partial terminal with explicit recovery action. Rotation before losing record boundary; oversized single record follows documented reject/own-segment policy and counts. Exclusive writer lease per canonical destination; OS handle and file identity checked at recovery. Store segment, last validated record boundary/offset, durable flush checkpoint, counts and checksum/manifest as appropriate. Write complete line/record, flush per policy, persist checkpoint after durable file flush. File and database cannot atomically commit together: crash between flush and metadata checkpoint may cause ambiguity. On restart inspect last valid complete record and matching identity, compare checkpoint, recover to new file by default or explicit verified append; never truncate unrelated file. Record duplicate/uncertain range; no exactly-once streaming claim.
-
-Stop stops admissions, drains bounded accepted writes to deadline, closes file and reports written/dropped/partial counts. If writer overloaded, prefer stop affected stream with explicit gap/error rather than stall MQTT control path or drop unnoticed. Checkpoint and rotation metadata encrypted; exported files are operator-authorized disclosure outside internal encryption, no encryption promise unless user selected approved encrypted output format.
+Resolve the exact profile and live topic before copying. Support the topic path, available original text, formatted values, and lossless binary representation within the documented size bounds.
 
 ## 11. Workspaces and Desktop Lifecycle
 
-- Workspace is logical configuration referencing stable profile/pin/preset IDs, filters, theme, shortcuts and view state. It is not a connected session, OS account or authorization role. Save with schema/version and CAS/debounce bounded writes. Draft policy preserves user edit on topic switch, never overwrites without confirmation; drafts containing payloads protected as sensitive.
-- Profile import validates entire versioned document with size/depth bounds and strict schema. Never accept imported vault handles as credentials, executable configuration, arbitrary filesystem paths or trust without explicit consent. Preview names/collisions, allocate new stable IDs by default; explicit update uses expected revision. Default export excludes secrets/client private keys/passphrases, protected URIs and certificate material unless explicitly authorized non-secret trust export policy. Do not send profile to network.
+- Workspace is logical configuration referencing stable profile and preset IDs, filters, theme, shortcuts and view state. It is not a connected session, OS account or authorization role. Save with schema/version and CAS/debounce bounded writes. Draft policy preserves user edit on topic switch, never overwrites without confirmation; drafts containing payloads protected as sensitive.
+- Profile import validates entire versioned document with size/depth bounds and strict schema. Never accept imported vault handles as credentials, executable configuration, arbitrary filesystem paths or trust without explicit consent. Preview names/collisions, allocate new stable IDs by default; explicit update uses expected revision. Do not send profile to network.
 - On startup restore preferences and non-live views, validate references; mark missing profiles/trust/keys and request re-selection. Reconnect on start only opt-in approved policy, never auto-publish drafts, and never restore old connected state. Reconcile desired subscriptions using §7.
 - OS suspend/resume, IP/network change and time changes: expire attempt timers and check real transport/keepalive; fence stale generation and reconnect via policy. Use monotonic clock for intervals/timeouts; UTC clock for observation and schedules, record clock uncertainty.
-- Graceful shutdown: disable new commands → stop stream admissions and later job claims → cancel query/parser work → bounded stream flush/close → close MQTT connections with appropriate DISCONNECT and preserve approved session intent → commit configuration/history/checkpoints → release vault material and instance lock. Deadline overrun records unknown/incomplete outcomes for restart. Crash recovery is distinct; never assume orderly flush.
+- Graceful shutdown stops new commands and job claims, cancels background parsing, closes MQTT connections and flushes configuration transactions within a bounded deadline.
 - Desktop commands bind to typed gateway, keyboard conflict validation, accessible labels and status not color-only. File picker and clipboard adapter degrade gracefully. Multi-window state synchronized by revision/snapshot; one authoritative owner.
 - Ship integrity-verified, OS-appropriate installers; no privilege escalation for normal run; signed updates only if approved updater, authenticated release metadata and rollback-safe migration plan; no silent data removal or TLS weakening.
 
@@ -691,11 +586,10 @@ Stop stops admissions, drains bounded accepted writes to deadline, closes file a
 
 | Class | Examples | Controls |
 |---|---|---|
-| Secret | Passwords, private keys, passphrases, protected URI fields, database keys | Scoped OS vault or authenticated encrypted blob; session-only fallback only by explicit consent; absent renderer/default export/logs |
-| Sensitive operational data | Message payloads, topics, search filters, client IDs, broker endpoints, drafts and history | Protected local DB and indexes; user-scoped ACL, scoped paged reads; no external telemetry by default; explicit copy/export |
+| Secret | Passwords, private keys, passphrases, protected URI fields, database keys | Scoped OS vault or authenticated encrypted blob; session-only fallback only by explicit consent; absent from renderer responses and logs |
+| Sensitive operational data | Message payloads, topics, client IDs, broker endpoints and drafts | Scope accesses to the active profile. Protect persisted configuration and keep live previews in bounded memory. |
 | Trust material | CA and client public cert metadata | Integrity-protected role/version; profile scope; controlled import and replacement, no implicit OS trust change |
 | Non-sensitive settings | Theme, display options | Versioned transactional store; still validate untrusted import |
-| Diagnostics | Error code, opaque correlation ID, counters | Redacted allowlist, finite retention; preview before user export |
 
 Remote brokers enforce their own ACL/authentication. Local access belongs to OS user within UniMQ; no invented multi-tenant RBAC. Untrusted renderer cannot bypass MQTT authorization, open arbitrary files or request unrestricted vault data. Other compromised software with same OS privileges, root/admin-level compromise or a malicious authorized broker cannot be fully prevented by a desktop app. TLS protects transport; broker may see payloads. Local encryption does not protect unlocked data from compromised privileged process. No claim of E2EE or physical secure deletion.
 
@@ -705,15 +599,15 @@ Remote brokers enforce their own ACL/authentication. Local access belongs to OS 
 |---|---|---|
 | Broker impersonation / MITM | External network | Verified TLS path and DNS/IP identity, explicit trust; test private/untrusted root and mismatch |
 | Trust anchor substitution | Import/vault/profile | Bounded validated file content, user fingerprint confirmation, immutable revision, protected storage, CAS and scoped rotation |
-| Credential leak through IPC/log/export | UI/core/vault | Password entry write-only broker auth capability, minimal retrieval, no raw key read, redacted allowlisted diagnostics, secret scanning tests |
+| Credential leak through IPC or logs | UI/core/vault | Password entry write-only broker auth capability, minimal retrieval, no raw key read, redacted errors, secret scanning tests |
 | Renderer compromise / XSS | Payload/topic/UI | Inert render, sandbox, context isolation, restricted CSP/equivalent, origin/sender validation, no unrestricted IPC |
 | Malicious XML/YAML/JSON/CSV/regex | Data/parser | Safe parsers, no XXE/external refs/scripts, limits, restricted worker, cancel/terminate; malicious fixtures |
 | Unauthorized publish / confused deputy | Capability gateway | Explicit profile+generation+immutable target, validated commands, broker ACL, no retargeting; race tests |
-| Path traversal / symlink / overwrite | File import/export | Dialog-scoped handles and safe OS open, role validation, no shell, collision checks, safe temporary sibling and commit |
+| Path traversal / symlink / overwrite | File import | Dialog-scoped handles and safe OS open, role validation, no shell, collision checks, safe temporary sibling and commit |
 | SQL injection / cross-scope access | Search/store | Parameterized repository, typed AST, profile-bound cursor/queries, relational ownership checks |
-| Disk/CPU/memory exhaustion | Ingress, tree, parsing, storage/export | Count/byte/time budgets, fair admission, worker limits, visible overload, free-space reserve |
+| Disk/CPU/memory exhaustion | Ingress, tree, parsing, storage | Count/byte/time budgets, fair admission, worker limits, visible overload, free-space reserve |
 | Tampered/corrupt persisted config | Local data | Versioned strict schemas, encryption integrity where provided, OS ACL, transactional recovery, no auto-connect/send from untrusted import |
-| Replay/duplicate external effects | MQTT publish/jobs/rules | Intent IDs, generation fencing, protocol-aware status, no blind app retry; later durable claim/outcome policies |
+| Duplicate external effects | MQTT publish/jobs/rules | Intent IDs, generation fencing, protocol-aware status, no blind app retry; later durable claim/outcome policies |
 | Supply chain / malicious package | Release/dependencies | Lockfiles, SBOM, vulnerability/license checks, trusted dependencies, signing, verified channel, patch cadence |
 | Embedded broker exposure | Later network listener | Disabled by default, loopback baseline, remote exposure requires TLS/auth/ACL and approved policy; resource limits |
 
@@ -722,7 +616,7 @@ Remote brokers enforce their own ACL/authentication. Local access belongs to OS 
 - Vault adapter must never silently select insecure key-store backend; detect actual availability. If OS secret service locked/unavailable, session-only connection possible after deliberate choice, persistent vault stays locked. For large client keys, use vetted envelope encryption with random content key protected by OS vault; scope authenticated associated data to profile/role/version. Manage key rotation and recovery without exposing plaintext key.
 - Validate all data at trust boundaries (IPC, protocol adapter, import, query AST, file destination, serialized DB migration). Reject invalid sizes before allocation where possible. Prefer established validators/crypto libraries.
 - Restrict renderer network permissions; broker I/O only through core. No remote content, arbitrary shell launch, unvalidated external URL opener or arbitrary preload native methods. In Electron-style implementation restrict navigation, new-window, permission requests, IPC sender and CSP; review actual packaged configuration, not dev flags.
-- Secrets never in plain environment variables, query string, command line, crash dump attachments or exception text by default. Memory handling best-effort; minimize copies, disable unnecessary sensitive crash reporting. Redact potentially sensitive endpoint/topic/path. TTL/limits on diagnostic logs.
+- Secrets never in plain environment variables, query string, command line, crash dump attachments or exception text by default. Memory handling best-effort; minimize copies, disable unnecessary sensitive crash reporting. Redact potentially sensitive endpoint/topic/path. Bound application logs.
 - Maintain secure defaults for new profiles (TLS/WSS advised), explicitly warn plaintext transport, verify server identity, no obsolete protocol or trust bypass. Use tested TLS library. Custom CA trust is local to one profile, never global.
 - Security tests include malformed MQTT frames via controlled fixtures, malicious data, certificate formats/passphrases, renderer IPC abuse, stale IDs, untrusted JSON profile import, unauthorized path accesses, secret leakage, physical encrypted-store artifacts and package integrity. Document residual risks and remediation.
 
@@ -730,27 +624,22 @@ Remote brokers enforce their own ACL/authentication. Local access belongs to OS 
 
 ### 13.1 Capacity controls and provisional budgets
 
-PRD Q05/Q06/Q07/Q08/Q10/Q12 does not approve numerical limits. The following is an **illustrative engineering baseline proposed for benchmark**, not contractual capacity or hardcoded business limits. Measure actual supported hardware/brokers and adjust. Distinguish application packet limits from protocol limits; advertise MQTT 5 Maximum Packet Size and Receive Maximum consistently with adapter capabilities. MQTT 3.1.1 oversize handling requires protocol-safe receive/close behavior, not arbitrary packet splitting.
+PRD Q05/Q07/Q12 leaves numerical limits open. These illustrative benchmarks require qualification with supported hardware and brokers.
 
 | Control | Starting benchmark/config suggestion | Why / overload response |
 |---|---|---|
 | Simultaneous live profiles | Test 10 across TLS/WSS/TCP/WS; admission max configurable within validated safety range | Reject further connect with capacity reason; isolate noisy broker |
-| Typical load test | 1,000 messages/s aggregate × 1 KiB for 30 min, varying QoS; 5,000/s 10s burst | Measure receive/admit/persist/export/drop counters; target no local loss within approved workload only |
+| Typical load test | 1,000 messages/s aggregate × 1 KiB for 30 min, varying QoS; 5,000/s 10s burst | Measure receive, admission and decline counts; target no local loss within approved workload only |
 | Packet/body budget | Example max application payload 4 MiB; packet bound includes metadata/framing, protocol limits honored | Reject/disconnect as protocol permits; raw large supported payload policy reviewed |
 | Ingress buffers | Example 32 MiB/profile, 128 MiB global plus explicit count cap; reserved control capacity | When full, account decline, safely apply adapter flow control/connection stop |
 | Pending publishes | Example 128 operations/profile plus byte quota and MQTT negotiated receive limits | Backpressure before submission; no hidden offline queue |
-| History | Example 50 ordinary records/topic, 100,000 global, 512 MiB payload budget, 7 day age; configurable; most restrictive wins | Deterministic eviction and coverage; actual physical DB quota separately enforced |
-| Pins | Example independent 100 MiB and count limit | Reject new pin if quota reached, retain existing |
-| Topic tree | Example 50,000 cached concrete nodes plus bounded ancestors and labels, paged | Evict inactive unpinned projections with coverage, retain lookup via history |
+| Topic tree | Bound cached nodes, ancestor labels and latest previews | Evict inactive projections when capacity is reached and label the bound |
 | Parse | Example structured parse max 2 MiB, depth 128, node limit 100k, 2s deadline; raw/lossless alternative | Timeout/cancel or worker terminate; ingestion unaffected |
 | UI | Batch deltas ~50–100 ms, virtualized/paged rows; p95 topic select/filter interaction target <200 ms under benchmark | Coalesce UI only, refresh if gap |
-| Search | Page <=200; query budget e.g. 5s interactive; long export separate job | Return partial/timeout explicitly, cancel stale query |
-| Stream writer | Per-stream queue e.g. 16 MiB plus count cap; global file/bytes budgets, rotate configurable | Stop/error affected stream under overload, account pending/failed |
-| Logs | Example 50 MiB bounded local safe diagnostics with age cap | Rotate; preserve current health counters and report log loss |
 | Reconnect | Example 1s initial, 60s cap with jitter, bounded attempt deadline; retry count policy configurable | No storm, terminal on invalid TLS/auth; cancel manual stop |
 | Shutdown | Proposed bounded 10s grace deadline, configurable/OS constraints | Report incomplete operations on next start |
 
-Memory budgeting includes canonical payloads, transport/client buffers, projection caches, parser copies, writer batches, IPC serialization and UI pages. Quotas are independent and aggregate; a nominal 128 MiB ingress budget is not total RSS. Benchmark target machine profiles (OS, CPU/RAM/disk, adapter, encryption, brokers, payload mix), p95/p99 response latency, process RSS/CPU, DB+WAL/temp including indexes, queue utilization, actual MQTT inflight and local gaps. History may evict records as designed rather than retain all generated workload; tests calculate expected eviction. Prove stable bounded memory/disk on prolonged load, and document supported envelope. Do not claim throughput results until measured.
+Measure MQTT and IPC queues, payload previews, parser copies, UI rendering, SQLite/WAL size, process RSS, and p95/p99 interaction and reconnect latency under sustained and burst load.
 
 ### 13.2 Backpressure policy
 
@@ -758,13 +647,11 @@ Memory budgeting includes canonical payloads, transport/client buffers, projecti
 |---|---|
 | Network | Prefer documented adapter receive flow control; MQTT 5 Receive Maximum limits QoS 1/2 outstanding packets only, not QoS 0. Preserve control/keepalive processing. For overload outside safe bound, disconnect affected session gracefully if feasible and report possible loss; do not stall ACK/control indefinitely |
 | Ingress | Reserve bytes/count before accepting, fair scheduling across profiles. Record known dropped/admission-declined counts; unknown network loss remains unknown |
-| History | Batch small commits; oldest ordinary retention eviction within policy; if durable writes unavailable stop persistence lane and show gaps, operator decides bounded volatile alternative |
-| Topic/UI | Coalesce presentation deltas, virtualize and snapshot resync; history never inferred from UI animation |
+| Topic/UI | Coalesce presentation deltas, virtualize and snapshot resync; resync from scoped live snapshots |
 | Parse/query | Rate limit and cancel stale work; timeout, worker restart, return raw view; prevent writer starvation |
-| Export | Independent bounded lane, stop/error or approved backpressure policy; never block protocol control path |
 | Later rules/jobs | Per-rule fan-out/claim limits, queue capacity and circuit breaker; no infinite recursion, no hidden retry |
 
-Admission outcomes and counters are part of data integrity: observed, admitted, persisted, intentionally evicted, rejected, exported, skipped, failed and pending tracked by scope and time. A message may be persisted but missed by a failing stream; distinguish per-consumer coverage. If application crashes, last counters may not cover all network events; record uncertainty, not invented exact count.
+Track known receive and admission declines by scope and time. Treat unobservable network loss as unknown.
 
 ### 13.3 Failure and recovery matrix
 
@@ -779,7 +666,6 @@ Admission outcomes and counters are part of data integrity: observed, admitted, 
 | Parse/query crash | Task fails | Terminate worker, raw view, bounded restart; MQTT remains independent |
 | Disk full/DB busy | Persistence degraded | Roll back incomplete transaction, bounded busy retry and reserve, visible coverage; do not silently downgrade |
 | DB corrupt/key inaccessible | Store locked/recovery mode | Preserve source, protected backup/recovery decision, no auto recreation |
-| Export write crash | Partial/interrupted | Validated complete record boundary, explicit recovery, no exactly-once promise |
 | Renderer crash | Core remains if safe | Recreate UI, fresh snapshots, no duplicate sends from lost response |
 | App/core crash | State unknown where external effect possible | Recover transactional state and checkpoints, stale connected state false |
 | Vault/OS permissions lost | Secure failure | Session-only only after explicit consent; preserve encrypted data |
@@ -788,31 +674,11 @@ Admission outcomes and counters are part of data integrity: observed, admitted, 
 
 ### 13.4 Reliability objectives
 
-Core offline-first use does not imply offline publishing, cloud sync, HA/failover or guaranteed broker availability. Process crash, broker outage and OS failure boundaries are explicit. Define proposed recovery point/time targets separately for committed config/history, in-memory history, streams and later durable jobs; test against actual commit/flush behavior. Recovery of a broker message never received by UniMQ is outside local control. Prioritize secure fail-closed behavior over availability when key/cert verification unavailable.
+Keep local configuration accessible when supported storage is available. Require a live connection for new publishes and preserve ambiguous sends for review.
 
-## 14. Observability and Operations
+## 14. Connection and operation status
 
-### 14.1 Metrics and status
-
-| Metric | Meaning |
-|---|---|
-| connection_state, transport_verified, reconnect_attempts | Current per-profile generation, actual TLS/MQTT state and retry counts |
-| inbound_observed, admitted, declined | Valid callback observations, accepted app work, known admission loss |
-| outbound_submitted, ack_positive, ack_negative, unknown | Publish operation outcomes by QoS; not subscriber success |
-| history_committed, evicted, write_failures | Durable records, intentional retention changes and failures |
-| ingress_queue_bytes/count, worker_busy, parse_timeout | Resource pressure by consumer/profile |
-| search_duration, result_coverage, cancel_count | Query responsiveness and completeness |
-| export_written, pending, skipped, failed, checkpoint | File progress vs durable checkpoint; segment status |
-| store_bytes, WAL/temp_bytes, free_space, pin_bytes | Physical/local capacity, warnings and budget state |
-| cert_validity / trust_revision | Non-secret certificate expiration and active trust version |
-
-Use monotonic measurements for durations/rates, UTC timestamps for events; label sampling intervals and cumulative vs window counts. Counters reset policy shown after restart. Bound cardinality (per profile, category and aggregate; no unbounded topic labels). UI receives compact deltas; full local safe diagnostic view is paged.
-
-### 14.2 Error model, logging and runbooks
-
-Categorize errors VALIDATION, SECURITY, NETWORK, PROTOCOL, STORAGE, CAPACITY, CONFLICT, CANCELED, UNKNOWN_OUTCOME, PLATFORM. Every operator action has safe reason, retryability, operation ID, next step and scoped state; no raw exception returned to renderer. Structured logs include timestamp, severity, category, opaque ID, event kind, safe reason, duration/count; topic/payload/credentials excluded by default. Rate-limit repetitive reconnect errors; log rotation with finite budget. Local operator notification for trust issue, disk full, unknown publish, clear/export failure, overload and incomplete startup recovery. No external logs, analytics or notifications without explicit approval.
-
-Runbook: (1) trust issue → inspect certificate metadata/revision and endpoint identity, import correct CA, reconnect; (2) client takeover → inspect profile and client ID conflicts, stop duplicate; (3) disk full → stop stream, inspect quota/free space, clear approved history or choose new file, recover; (4) unknown publish → inspect status and independent receipt; deliberate resend only after user review; (5) key unavailable → unlock key store, preserve encrypted DB; (6) corrupt store → preserve/quarantine, use approved protected recovery; (7) overload → inspect per-lane queue metrics, reduce subscribed traffic/retention/streams and recover. Diagnostics export preview and redact before file selection.
+Show actionable connection, subscription, publish, and storage errors at the affected control. Scope status to the active generation and preserve uncertain publish outcomes. Report safe error categories and retryability without revealing credentials, private keys, or raw payloads in application logs.
 
 ## 15. Future Embedded Broker, Queues, Rules and Scheduler
 
@@ -822,7 +688,6 @@ These are gated extensions; current distribution does not start a broker listene
 flowchart LR
   O[Operator] --> G[Core capability gateway]
   G -. Lifecycle .-> B[Isolated local broker runtime]
-  E[External MQTT clients] <-->|Approved listener auth TLS ACL| B
   B <-->|Standard MQTT session| N[Connection manager]
   N --> I[Ingress]
   I --> R[Bounded rule evaluator]
@@ -841,7 +706,7 @@ Use vetted MQTT broker runtime/module behind lifecycle adapter; preferably separ
 
 ### 15.2 Queue module (F15)
 
-Local transactional data ownership: queue definition, entry ID, source observation immutable bytes/ref, enqueue attempt/action ID, timestamps, optional claim/lease/version/status after approved consumer model. Bounded queue count/bytes and global storage. Atomic enqueue + route outcome if same durable transaction; unique action key prevents duplicate enqueue for same defined evaluation attempt only, not dedup of legitimate observations. If reference to history, retain protected payload independently or copy/reference-count in transaction so retention cannot invalidate queued data. Full queue returns explicit failure/approved policy; never invisible drop or unbounded backlog. FIFO, durable/non-durable mode, leases, retry, TTL, ack, DLQ, purge and consumer API are Q14; no claims until decided. External RabbitMQ/Kafka/Redis not required by PRD.
+Queue definitions and entries have independent IDs, timestamps, bounded payload copies and transactional enqueue outcomes. Apply explicit queue capacity policy and track claim/acknowledgement under Q14.
 
 ### 15.3 Conditional rules (F16)
 
@@ -859,7 +724,7 @@ Job record holds immutable target profile, approved revision policy, due UTC ins
 |---|---|
 | 0 Discovery and secure foundation | Inspect actual repository and current features; map adapter/runtime compatibility; approve ADR/security baseline, data-store/key handling, threat model, IPC contract; establish tests and CI |
 | 1 Critical MQTT | Profile identity/revision, TLS/CA import/mTLS, connection generation, session/QoS, subscriptions, topic discovery, safe inspect/copy and real publishing; complete E2E-01, E2E-09/S01/S02/S03/S07 |
-| 2 Core reliability | Transactional history/retention/pins, encryption and restoration, query, file streaming/export, monitoring, desktop accessibility and packages; E2E-05/06/07/08/S04/S05/S06/S08 |
+| 2 Core reliability | Protected configuration, workspace recovery, desktop accessibility and packages; E2E-08/S04/S05/S06/S08 |
 | 3 Later services | Embedded broker security policy, queue + rule outcome model, then scheduler after Q13–Q15 approved; E2E-02/03/04 |
 | 4 Operational hardening | Security review/compatibility bench, defect remediation, dependency/OS qualification, recovery/upgrade and release readiness |
 
@@ -869,13 +734,13 @@ Phases are delivery order, not dates or proof implemented. The core release incl
 
 | Layer | Required test cases |
 |---|---|
-| Unit | UTF-8 exact topic/filter wildcard incl empty/$ levels, config revisions/CAS, generation/stale ack, QoS state transitions, filter reconciliation, parser budgets, retention 50-of-60, query types and limits, export serialization |
+| Unit | Exact MQTT topics and wildcard rules, config revision checks, stale generations, QoS state, filter reconciliation, and parser budgets |
 | Contract | IPC schema/sender/bounds, secret refs scope, adapter event version, query cursor and snapshot, worker capabilities, file-handle leases |
-| Database | Transactions/crash rollback, insert/evict/clear/pin concurrency, scoped keys/FKs, index consistency, locked vault, encrypted DB/WAL/temp/backup, disk full, migration/rollback |
+| Database | Transactions/crash rollback, concurrent configuration updates, scoped keys/FKs, index consistency, locked vault, encrypted DB/WAL/temp/backup, disk full, migration/rollback |
 | Protocol integration | Actual MQTT 3.1.1/5.0 brokers, TCP/TLS/WS/WSS, session present/clean, retained, aliases, negotiated limits, individual ACK/rejection and QoS lifecycle |
 | Security | Public/private-CA import, wrong root/host/IP, expiry, PKCS#12, mTLS key mismatch, cert rotation; no downgrade; malicious input/IPC/path traversal, redaction, key/data artifacts, package signing |
-| Fault injection | Late callbacks, disconnect before SUBACK/PUBACK/PUBCOMP, broker takeover, vault locked, blocked writer, disk full/corrupt store, worker timeout, partial export, abrupt process exit |
-| Performance | Approved sustained/burst load, many profiles/topics, deep/large payloads, export+search+receive concurrently, queues and physical disk bounds, p95/p99 UI and reconnect |
+| Fault injection | Late callbacks, disconnect before SUBACK/PUBACK/PUBCOMP, broker takeover, vault locked, blocked database writer, disk full/corrupt store, worker timeout, abrupt process exit |
+| Performance | Approved sustained/burst load, many profiles/topics, deep/large payloads, topic filtering and receipt concurrently, queues and physical disk bounds, p95/p99 UI and reconnect |
 | E2E | All 9 PRD workflows (future ones gated) and PRD E2E-S01 through S08 using independent MQTT clients to verify observed receipt |
 | Platform | Approved Windows/macOS/Linux and CPU matrix, install/update/rollback, file dialog, clipboard, key store, trust store, sleep/resume, accessibility, OS permissions |
 | Later features | Disabled listener by default, unauthorized remote access, full queue/duplicate claim, rule version changes, cancellations and unknown scheduler effects |
@@ -888,7 +753,7 @@ Implement reproducible controlled test environment with disposable CA chains and
 - Lock dependency versions, generate SBOM and license list, scan known vulnerabilities and secrets, review upgrades. Pin supported runtime/crypto/MQTT/storage library versions at release after security audit; no hardcoded secrets, no insecure dev flags in package.
 - Build signed integrity-verified installers, provenance/checksums, protected signing keys and release review. If update mechanism approved, validate signatures and migration compatibility, prevent unsafe downgrade; define rollback only if old version can safely read store or restore protected backup.
 - Validate actual TLS/WSS transport behavior and certificate formats on each platform, vault availability/fallback, exact MQTT capabilities and encrypted sidecars. No release based solely on documentation.
-- Run data integrity and recovery gates, UI accessibility, retention physical disk bounds, no cross-profile leaks, no secret logs, no false publish/export success.
+- Run data integrity and recovery gates, UI accessibility, memory and disk bounds, no cross-profile leaks, no secret logs, no false publish success.
 - Approve capacity/OS matrices, ADRs, Q01–Q12 applicable core decisions, remaining risks and acceptance evidence. Future services remain off until their gates pass. Security review and independent testing needed before production-ready declaration.
 
 ## 17. PRD Traceability and Decision Register
@@ -903,12 +768,8 @@ Implement reproducible controlled test environment with disposable CA chains and
 | F04 | Ingress and Topic Projection; §8 | Exact empty levels, simultaneous profile, bounded tree |
 | F05 | Payload worker/diff/schema; §8 | Binary fidelity, unsafe payload and limits |
 | F06 | Copy/Extraction; §10 | Stable selected ID, JSONPath types, binary round-trip |
-| F07 | Publish Service; §7 | QoS status, unknown send, stale target, retained/replay |
-| F08 | History and Persistence; §9 | E2E-05, S04/S05; per-topic/global, pins, crash, scope |
-| F09 | Query Service; §10 | E2E-07; scoped query, timeout, consistent coverage |
-| F10 | Export/stream writer; §10 | E2E-06; atomic file, partial line, rotate, disk full |
+| F07 | Publish Service; §7 | QoS status, unknown send, stale target, retained clear |
 | F11 | Persistence/Workspace; §§9,11 | E2E-08; safe migration, no auto publish, locked vault |
-| F12 | Observability; §14 | Safe errors, counters, logs and diagnostics |
 | F13 | Desktop/platform; §§3,11,16 | S08; OS installer, permission and accessibility |
 | F14 | Broker Host; §15.1 | Later E2E-02, secure listener |
 | F15 | Queue Service; §15.2 | Later E2E-03, bounded/atomic enqueue |
@@ -924,14 +785,12 @@ Implement reproducible controlled test environment with disposable CA chains and
 |---|---|---|
 | Q01 | System-only/custom-only trust; combined trust deliberate approval; chain/identity verification mandatory | F02 |
 | Q02 | Bounded CA bundles, PEM/DER/PKCS#12 compatibility tested; self-issued leaf and revocation/expiration policy explicit | F02 |
-| Q03 | Vault-backed encrypted persistence by default proposed; approve key recovery, protected backups, unlock/session-only and deletion behavior | F02/F08/F11 |
+| Q03 | Vault-backed encrypted persistence by default proposed; approve key recovery, protected backups, unlock/session-only and deletion behavior | F02/F11 |
 | Q04 | Session defaults, stable IDs, actual protocol durable state, startup reconnect/retry/shared subscriptions | F01/F03 |
 | Q05 | Test profile, supported rate/brokers and aggregate limits from §13; tune after measurement | Release |
-| Q06 | History ordinary/pin quotas, display-only pause proposed, clear cutoff/pin inclusion, default persistence | F08 |
 | Q07 | Parser limits/encodings/schema dialect/duplicates/precision and diff contract | F05/F06 |
-| Q08 | Safe regex/JSONPath grammar, date/time/type/case semantics, live vs snapshot | F06/F09 |
-| Q09 | MQTT 5 property coverage, offline publish disabled proposed, templates and destructive replay confirmation | F07 |
-| Q10 | Versioned export schemas, raw multi-record framing, transformations, overwrite/checkpoint/rotation and overload | F10 |
+| Q08 | Bounded JSONPath and clipboard representation semantics | F06 |
+| Q09 | MQTT 5 property coverage, offline publish disabled proposed, templates and retained-clear confirmation | F07 |
 | Q11 | Single owner proposed, import/update collisions, active edit/delete, migration/backups/draft policy | F01/F11 |
 | Q12 | Framework/library audit, supported OS/CPU/brokers, signing/update channel and accessibility/load | Release |
 | Q13 | Later broker loopback, remote listener TLS/auth/ACL and persistence policies | F14 |

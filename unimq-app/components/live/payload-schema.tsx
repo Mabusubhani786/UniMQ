@@ -1,7 +1,15 @@
 "use client"
 
-import { useActionState, useState } from "react"
+import { Label } from "@/components/ui/label"
+import { Input } from "@/components/ui/input"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import {
+  Collapsible,
+  CollapsibleTrigger,
+  CollapsibleContent,
+} from "@/components/ui/collapsible"
 import { Button } from "@/components/ui/button"
+import { useActionState, useState } from "react"
 import { api, errorText } from "./api"
 
 interface SavedSchema {
@@ -64,88 +72,94 @@ export function PayloadSchema({
     ""
   )
   return (
-    <details className="form-details">
-      <summary>JSON schema</summary>
-      <form className="form-stack" action={submit}>
-        <Button
-          type="submit"
-          name="operation"
-          value="infer"
-          variant="outline"
-          disabled={pending}
-        >
-          Infer JSON schema
-        </Button>
-        {inferred && (
-          <>
-            <div className="payload-panel">
-              <pre className="mono" tabIndex={0}>
-                {inferred}
-              </pre>
+    <Collapsible className="form-details">
+      <CollapsibleTrigger
+        render={<Button type="button" variant="ghost" size="sm" />}
+      >
+        JSON schema
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <form className="form-stack" action={submit}>
+          <Button
+            type="submit"
+            name="operation"
+            value="infer"
+            variant="outline"
+            disabled={pending}
+          >
+            Infer JSON schema
+          </Button>
+          {inferred && (
+            <>
+              <div className="payload-panel">
+                <pre className="mono" tabIndex={0}>
+                  {inferred}
+                </pre>
+              </div>
+              <Label>
+                Schema name
+                <Input name="name" maxLength={256} />
+              </Label>
+              <Button
+                type="submit"
+                name="operation"
+                value="save"
+                variant="outline"
+                disabled={pending}
+              >
+                Save inferred schema
+              </Button>
+            </>
+          )}
+          <Button
+            type="submit"
+            name="operation"
+            value="list"
+            variant="outline"
+            disabled={pending}
+          >
+            Load saved schemas
+          </Button>
+          {schemas.length > 0 && (
+            <>
+              <Label>
+                Schema
+                <NativeSelect name="schemaId">
+                  {schemas.map((schema) => (
+                    <NativeSelectOption key={schema.id} value={schema.id}>
+                      {schema.name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </Label>
+              <Button
+                type="submit"
+                name="operation"
+                value="validate"
+                disabled={pending}
+              >
+                Validate payload
+              </Button>
+            </>
+          )}
+          {status && <p role="status">{status}</p>}
+          {validation && (
+            <div role="status">
+              {validation.valid ? (
+                "Payload matches the schema."
+              ) : (
+                <ul>
+                  {validation.errors.map(({ pointer, expected }, i) => (
+                    <li key={i}>
+                      <code>{pointer || "(root)"}</code> requires {expected}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
-            <label>
-              Schema name
-              <input name="name" maxLength={256} />
-            </label>
-            <Button
-              type="submit"
-              name="operation"
-              value="save"
-              variant="outline"
-              disabled={pending}
-            >
-              Save inferred schema
-            </Button>
-          </>
-        )}
-        <Button
-          type="submit"
-          name="operation"
-          value="list"
-          variant="outline"
-          disabled={pending}
-        >
-          Load saved schemas
-        </Button>
-        {schemas.length > 0 && (
-          <>
-            <label>
-              Schema
-              <select name="schemaId">
-                {schemas.map((schema) => (
-                  <option key={schema.id} value={schema.id}>
-                    {schema.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <Button
-              type="submit"
-              name="operation"
-              value="validate"
-              disabled={pending}
-            >
-              Validate payload
-            </Button>
-          </>
-        )}
-        {status && <p role="status">{status}</p>}
-        {validation && (
-          <div role="status">
-            {validation.valid ? (
-              "Payload matches the schema."
-            ) : (
-              <ul>
-                {validation.errors.map(({ pointer, expected }, i) => (
-                  <li key={i}>
-                    <code>{pointer || "(root)"}</code> requires {expected}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
-      </form>
-    </details>
+          )}
+        </form>
+      </CollapsibleContent>
+    </Collapsible>
   )
 }

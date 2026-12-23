@@ -95,6 +95,20 @@ export function extractJsonPath(text: string, path: string) {
   return nodes.map((node) => text.slice(node.start, node.end))
 }
 
+// Preserve the spelling of numbers so large integers cannot round into a match.
+export function scalarLiteral(source: string) {
+  let value: unknown
+  try {
+    value = JSON.parse(source)
+  } catch {
+    throw new ApiError(400, "Expected a JSON scalar literal")
+  }
+  if (value === null || typeof value === "boolean" || typeof value === "string")
+    return JSON.stringify(value)
+  if (typeof value === "number") return source.trim()
+  throw new ApiError(400, "Expected a JSON scalar literal")
+}
+
 export function extractJson(text: string, pointer: string) {
   let node = jsonView(text)
   if (pointer && (!pointer.startsWith("/") || /~(?![01])/.test(pointer)))

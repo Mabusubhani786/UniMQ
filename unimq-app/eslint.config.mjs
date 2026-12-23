@@ -12,6 +12,12 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    "desktop-renderer/.next/**",
+    "desktop-renderer/out/**",
+    "desktop-renderer/next-env.d.ts",
+    "native-core/target/**",
+    "src-tauri/target/**",
+    "src-tauri/gen/**",
   ]),
 ]);
 

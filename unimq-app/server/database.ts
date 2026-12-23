@@ -5,7 +5,8 @@ import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
 import { resolve } from "node:path"
 
 export const applicationId = 0x554e4d51
-export const schemaVersion = 1
+export const schemaVersion = 2
+const migrationNames = { 1: "initial_schema", 2: "slim_web_schema" } as const
 
 // Migration 001 owns the physical schema, including its constraints and triggers.
 const schemaMigrations = sqliteTable("schema_migrations", {
@@ -40,9 +41,10 @@ export function openDatabase(path: string, readonly: boolean) {
 }
 
 export function readSchemaVersion(sqlite: Database.Database) {
+  const version = sqlite.pragma("user_version", { simple: true })
   if (
     sqlite.pragma("application_id", { simple: true }) !== applicationId ||
-    sqlite.pragma("user_version", { simple: true }) !== schemaVersion
+    (version !== 1 && version !== schemaVersion)
   ) {
     throw new Error("Unsupported UniMQ database identity or version")
   }
@@ -51,14 +53,14 @@ export function readSchemaVersion(sqlite: Database.Database) {
   const migration = db
     .select({ name: schemaMigrations.name })
     .from(schemaMigrations)
-    .where(eq(schemaMigrations.version, schemaVersion))
+    .where(eq(schemaMigrations.version, version))
     .get()
 
-  if (migration?.name !== "initial_schema") {
+  if (migration?.name !== migrationNames[version]) {
     throw new Error("Missing UniMQ migration record")
   }
 
-  return schemaVersion
+  return version
 }
 
 export function readTableNames(sqlite: Database.Database) {

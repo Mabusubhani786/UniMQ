@@ -1,10 +1,26 @@
 "use client"
 
-import { Dialog } from "@base-ui/react/dialog"
+import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 import { PreviewCard } from "@base-ui/react/preview-card"
 import { AlertCircle, Check, Circle, Info, Loader, X } from "lucide-react"
 import type { ReactElement, ReactNode } from "react"
+import {
+  Dialog,
+  DialogTrigger,
+  DialogPortal,
+  DialogClose,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import {
+  Empty as EmptyState,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+  EmptyDescription,
+} from "@/components/ui/empty"
 import { cn } from "@/lib/utils"
 
 export function Status({
@@ -21,10 +37,10 @@ export function Status({
     alert: AlertCircle,
   }[tone]
   return (
-    <span className={cn("status", `status-${tone}`)}>
+    <Badge variant="outline" className={cn("status", `status-${tone}`)}>
       <Icon aria-hidden="true" />
       {children}
-    </span>
+    </Badge>
   )
 }
 
@@ -32,16 +48,21 @@ export function ScreenHeader({
   title,
   children,
   scope,
+  subtitle,
 }: {
   title: string
   children?: ReactNode
   scope?: string
+  subtitle?: string
 }) {
   return (
     <header className="screen-header">
       <div>
-        <h1>{title}</h1>
-        {scope && <p className="muted">{scope}</p>}
+        <h1>
+          {title}
+          {scope && ` — ${scope}`}
+        </h1>
+        {subtitle && <p className="muted">{subtitle}</p>}
       </div>
       {children && <div className="actions">{children}</div>}
     </header>
@@ -54,40 +75,48 @@ export function GlassDialog({
   children,
   trigger,
   sheet = false,
+  className,
+  open,
+  onOpenChange,
 }: {
   title: string
   description: string
   children: ReactNode
   trigger: ReactElement
   sheet?: boolean
+  className?: string
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }) {
   return (
-    <Dialog.Root>
-      <Dialog.Trigger render={trigger} />
-      <Dialog.Portal>
-        <Dialog.Backdrop className="dialog-backdrop" />
-        <Dialog.Viewport
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogTrigger render={trigger} />
+      <DialogPortal>
+        <DialogPrimitive.Backdrop className="dialog-backdrop" />
+        <DialogPrimitive.Viewport
           className={cn("dialog-viewport", sheet && "dialog-sheet")}
         >
-          <Dialog.Popup className="glass-overlay dialog-panel">
+          <DialogPrimitive.Popup
+            className={cn("glass-overlay dialog-panel", className)}
+          >
             <header className="dialog-heading">
               <div>
-                <Dialog.Title>{title}</Dialog.Title>
-                <Dialog.Description>{description}</Dialog.Description>
+                <DialogTitle>{title}</DialogTitle>
+                <DialogDescription>{description}</DialogDescription>
               </div>
-              <Dialog.Close
+              <DialogClose
                 render={
                   <Button variant="ghost" size="icon" aria-label="Close" />
                 }
               >
                 <X />
-              </Dialog.Close>
+              </DialogClose>
             </header>
             <div className="dialog-content">{children}</div>
-          </Dialog.Popup>
-        </Dialog.Viewport>
-      </Dialog.Portal>
-    </Dialog.Root>
+          </DialogPrimitive.Popup>
+        </DialogPrimitive.Viewport>
+      </DialogPortal>
+    </Dialog>
   )
 }
 
@@ -164,10 +193,14 @@ export function Empty({
   children: ReactNode
 }) {
   return (
-    <div className="empty-state">
-      <Info aria-hidden="true" />
-      <strong>{title}</strong>
-      <p>{children}</p>
-    </div>
+    <EmptyState className="empty-state">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Info aria-hidden="true" />
+        </EmptyMedia>
+        <EmptyTitle>{title}</EmptyTitle>
+        <EmptyDescription>{children}</EmptyDescription>
+      </EmptyHeader>
+    </EmptyState>
   )
 }

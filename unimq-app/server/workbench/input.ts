@@ -127,21 +127,6 @@ export const subscription = z.strictObject({
   retainHandling: qos.default(0),
   identifier: z.number().int().min(1).max(268435455).optional(),
 })
-export const historyQuery = z.strictObject({
-  before: z.coerce.number().int().positive().optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
-  topic: filter.optional(),
-  text: z.string().max(256).optional(),
-  regex: z.string().min(1).max(128).optional(),
-  jsonPointer: z.string().max(1024).optional(),
-  jsonLiteral: z.string().max(256).optional(),
-  direction: z.enum(["inbound", "outbound"]).optional(),
-  pinned: z.enum(["true", "false"]).optional(),
-  qos: z.enum(["0", "1", "2"]).optional(),
-  from: z.coerce.number().int().nonnegative().optional(),
-  to: z.coerce.number().int().nonnegative().optional(),
-})
-
 export function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value)
   if (!result.success) {

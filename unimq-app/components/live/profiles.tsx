@@ -1,15 +1,37 @@
 "use client"
 
+import { ChevronDown, Lock, Settings2 } from "lucide-react"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { brokerTransports } from "@/lib/broker-endpoint"
+import { Label } from "@/components/ui/label"
+import {
+  Collapsible,
+  CollapsibleTrigger,
+  CollapsibleContent,
+} from "@/components/ui/collapsible"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field"
+import { Switch } from "@/components/ui/switch"
+import { Checkbox } from "@/components/ui/checkbox"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useActionState, useEffect } from "react"
-import { Button } from "@/components/ui/button"
+import { useActionState, useEffect, useState } from "react"
 import { GlassDialog, Status } from "@/components/workbench/ui"
 import { api, errorText } from "./api"
 import type { Profile } from "./types"
 
 async function fileText(value: FormDataEntryValue | null) {
-  return value instanceof File && value.size > 0 ? value.text() : undefined
+  if (!(value instanceof File) || !value.size) return
+  if (value.size > 512 * 1024)
+    throw new Error("Certificate or key file exceeds 512 KiB")
+  return value.text()
 }
 
 async function fileBase64(value: FormDataEntryValue | null) {
@@ -25,41 +47,409 @@ async function fileBase64(value: FormDataEntryValue | null) {
   })
 }
 
-export function ProfileForm({ profile }: { profile?: Profile }) {
+export async function connectionCredentials(fields: FormData) {
+  return {
+    password: fields.get("password") || undefined,
+    cert: await fileText(fields.get("cert")),
+    key: await fileText(fields.get("key")),
+    pfx: await fileBase64(fields.get("pfx")),
+    passphrase: fields.get("passphrase") || undefined,
+    allowPlaintext: fields.has("allowPlaintext"),
+  }
+}
+
+export function CredentialFields({
+  secure,
+  includePassword = true,
+}: {
+  secure: boolean
+  includePassword?: boolean
+}) {
+  return (
+    <FieldGroup>
+      {includePassword && (
+        <Field>
+          <FieldLabel>
+            Session password
+            <Input name="password" type="password" autoComplete="off" />
+          </FieldLabel>
+        </Field>
+      )}
+      {!secure && (
+        <Label className="checkbox-field">
+          <Checkbox name="allowPlaintext" />
+          Allow this unencrypted connection. The broker credentials and messages
+          travel without TLS.
+        </Label>
+      )}
+      {secure && (
+        <Collapsible className="form-details">
+          <CollapsibleTrigger
+            render={<Button type="button" variant="ghost" size="sm" />}
+          >
+            <Lock data-icon="inline-start" />
+            Client certificates
+          </CollapsibleTrigger>
+          <CollapsibleContent keepMounted>
+            <FieldGroup>
+              <Field>
+                <FieldLabel>
+                  Client certificate{" "}
+                  <Input name="cert" type="file" accept=".pem,.crt" />
+                </FieldLabel>
+              </Field>
+              <Field>
+                <FieldLabel>
+                  Private key{" "}
+                  <Input name="key" type="file" accept=".pem,.key" />
+                </FieldLabel>
+              </Field>
+              <Field>
+                <FieldLabel>
+                  Or a PKCS#12 bundle{" "}
+                  <Input name="pfx" type="file" accept=".p12,.pfx" />
+                </FieldLabel>
+              </Field>
+              <Field>
+                <FieldLabel>
+                  Passphrase{" "}
+                  <Input name="passphrase" type="password" autoComplete="off" />
+                </FieldLabel>
+              </Field>
+            </FieldGroup>
+          </CollapsibleContent>
+        </Collapsible>
+      )}
+    </FieldGroup>
+  )
+}
+
+export function ProfileForm({
+  profile,
+  workspaceId,
+  onSaved,
+}: {
+  profile?: Profile
+  workspaceId?: string
+  onSaved?: () => void
+}) {
   const router = useRouter()
+  const initial = brokerTransports[profile?.transport ?? "tcp"]
+  const [websocket, setWebsocket] = useState<boolean>(initial.websocket)
+  const [secure, setSecure] = useState<boolean>(initial.secure)
+  const transport = websocket ? (secure ? "wss" : "ws") : secure ? "tls" : "tcp"
+  const [port, setPort] = useState<string | undefined>(
+    profile ? String(profile.port) : undefined
+  )
+  const [name, setName] = useState(profile?.name ?? "")
+  const [host, setHost] = useState(profile?.host ?? "")
+  const [username, setUsername] = useState(profile?.username ?? "")
+  const [password, setPassword] = useState("")
+  const [allowPlaintext, setAllowPlaintext] = useState(false)
+  const [mqttVersion, setMqttVersion] = useState(profile?.protocol ?? "3.1.1")
+  const [websocketPath, setWebsocketPath] = useState(
+    profile?.websocketPath ?? "/mqtt"
+  )
+  const [savedTarget, setSavedTarget] =
+    useState<Pick<Profile, "id" | "revision">>()
   const [result, submit, pending] = useActionState(
     async (_: string, fields: FormData) => {
       try {
-        const ca = fields.get("ca")
+        const target =
+          savedTarget ??
+          (profile && { id: profile.id, revision: profile.revision })
+        const ca = secure ? fields.get("ca") : null
         const caText = await fileText(ca)
         const pem = caText?.trimStart().startsWith("-----BEGIN")
-        const saved = await api<Profile>(
-          profile ? `/profiles/${profile.id}` : "/profiles",
-          {
-            method: profile ? "PUT" : "POST",
+        const input = {
+          name,
+          host: host.trim().replace(/^\[|\]$/g, ""),
+          port: Number(port ?? brokerTransports[transport].defaultPort),
+          transport,
+          protocol: mqttVersion,
+          websocketPath: websocket ? websocketPath || undefined : undefined,
+          username: username || undefined,
+          caBundle:
+            secure && fields.has("resetCa") ? "" : pem ? caText : undefined,
+          caDer:
+            !fields.has("resetCa") && caText && !pem
+              ? await fileBase64(ca)
+              : undefined,
+        }
+        if (fields.get("operation") === "save-connect") {
+          const result = await api<{
+            profile: Pick<Profile, "id" | "revision">
+            error: string | null
+          }>("/profiles/save-connect", {
+            method: "POST",
             body: JSON.stringify({
-              name: fields.get("name"),
-              host: fields.get("host"),
-              port: Number(fields.get("port")),
-              transport: fields.get("transport"),
-              protocol: fields.get("protocol"),
-              revision: profile?.revision,
-              clientId: fields.get("clientId") || undefined,
-              username: fields.get("username") || undefined,
-              websocketPath: fields.get("websocketPath") || undefined,
-              reconnect: fields.has("reconnect"),
-              persistentSession: fields.has("persistentSession"),
-              caBundle: fields.has("resetCa") ? "" : pem ? caText : undefined,
-              caDer:
-                !fields.has("resetCa") && caText && !pem
-                  ? await fileBase64(ca)
-                  : undefined,
+              profile: input,
+              target,
+              workspaceId,
+              credentials: {
+                ...(await connectionCredentials(fields)),
+                password: password || undefined,
+                allowPlaintext: !secure && allowPlaintext,
+              },
             }),
+          })
+          if (result.error) {
+            const { id, revision } = result.profile
+            setSavedTarget({ id, revision })
+            router.refresh()
+            return result.error
+          }
+          onSaved?.()
+          router.push(`/workbench/${result.profile.id}`)
+          router.refresh()
+          return ""
+        }
+        const saved = await api<Pick<Profile, "id">>(
+          target ? `/profiles/${target.id}` : "/profiles",
+          {
+            method: target ? "PUT" : "POST",
+            body: JSON.stringify(
+              target
+                ? { ...input, revision: target.revision }
+                : { ...input, workspaceId }
+            ),
           }
         )
+        onSaved?.()
         router.push(`/connections/${saved.id}`)
         router.refresh()
-        return "Profile saved"
+        return ""
+      } catch (error) {
+        return errorText(error)
+      }
+    },
+    ""
+  )
+
+  return (
+    <form className="form-stack connection-form" action={submit}>
+      <Field>
+        <FieldLabel htmlFor="broker-name">Connection name</FieldLabel>
+        <Input
+          id="broker-name"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          required
+          maxLength={256}
+        />
+      </Field>
+      <FieldGroup className="connection-fields">
+        <Field>
+          <FieldLabel htmlFor="broker-protocol">Protocol</FieldLabel>
+          <NativeSelect
+            id="broker-protocol"
+            value={websocket ? "ws" : "mqtt"}
+            onChange={(event) => setWebsocket(event.target.value === "ws")}
+          >
+            <NativeSelectOption value="mqtt">MQTT</NativeSelectOption>
+            <NativeSelectOption value="ws">WS</NativeSelectOption>
+          </NativeSelect>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="broker-version">MQTT version</FieldLabel>
+          <NativeSelect
+            id="broker-version"
+            value={mqttVersion}
+            onChange={(event) =>
+              setMqttVersion(event.target.value === "5.0" ? "5.0" : "3.1.1")
+            }
+          >
+            <NativeSelectOption>3.1.1</NativeSelectOption>
+            <NativeSelectOption>5.0</NativeSelectOption>
+          </NativeSelect>
+        </Field>
+      </FieldGroup>
+      <FieldGroup className="connection-fields">
+        <Field>
+          <FieldLabel htmlFor="broker-host">Host</FieldLabel>
+          <Input
+            id="broker-host"
+            value={host}
+            onChange={(event) => setHost(event.target.value)}
+            placeholder="broker.example.com"
+            required
+            maxLength={255}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="broker-port">Port</FieldLabel>
+          <Input
+            id="broker-port"
+            type="number"
+            min={1}
+            max={65535}
+            required
+            value={port ?? brokerTransports[transport].defaultPort}
+            onChange={(event) => setPort(event.target.value)}
+          />
+        </Field>
+      </FieldGroup>
+      {websocket && (
+        <Field>
+          <FieldLabel htmlFor="broker-path">WebSocket path</FieldLabel>
+          <Input
+            id="broker-path"
+            value={websocketPath}
+            onChange={(event) => setWebsocketPath(event.target.value)}
+            placeholder="/mqtt"
+          />
+        </Field>
+      )}
+      <FieldGroup className="connection-fields">
+        <Field>
+          <FieldLabel htmlFor="broker-username">Username</FieldLabel>
+          <Input
+            id="broker-username"
+            value={username}
+            onChange={(event) => setUsername(event.target.value)}
+            autoComplete="off"
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="broker-password">Session password</FieldLabel>
+          <Input
+            id="broker-password"
+            name="password"
+            type="password"
+            autoComplete="off"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+        </Field>
+      </FieldGroup>
+      <Field orientation="horizontal">
+        <FieldLabel id="broker-tls-label" htmlFor="broker-tls">
+          TLS encryption
+        </FieldLabel>
+        <Switch
+          id="broker-tls"
+          aria-labelledby="broker-tls-label"
+          checked={secure}
+          onCheckedChange={setSecure}
+        />
+      </Field>
+      <Field orientation="horizontal">
+        <div className="grow">
+          <FieldLabel id="broker-verify-label" htmlFor="broker-verify">
+            Verify server certificate
+          </FieldLabel>
+          <FieldDescription>Required when TLS is on.</FieldDescription>
+        </div>
+        <Switch
+          id="broker-verify"
+          aria-labelledby="broker-verify-label"
+          checked
+          disabled
+        />
+      </Field>
+      {!secure && (
+        <Label className="checkbox-field">
+          <Checkbox
+            checked={allowPlaintext}
+            onCheckedChange={setAllowPlaintext}
+          />{" "}
+          Allow this unencrypted connection
+        </Label>
+      )}
+      {secure && (
+        <Collapsible className="connection-advanced">
+          <CollapsibleTrigger
+            render={<Button variant="ghost" size="sm" type="button" />}
+          >
+            <Settings2 data-icon="inline-start" />
+            Advanced certificates
+            <ChevronDown data-icon="inline-end" />
+          </CollapsibleTrigger>
+          <CollapsibleContent keepMounted className="connection-options">
+            <Field>
+              <FieldLabel htmlFor="broker-ca">Server CA certificate</FieldLabel>
+              <Input
+                id="broker-ca"
+                name="ca"
+                type="file"
+                accept=".pem,.crt,.cer,.der"
+              />
+              <FieldDescription>
+                Use the system trust store or supply a private CA.
+              </FieldDescription>
+            </Field>
+            {profile?.customCa && (
+              <Label className="checkbox-field">
+                <Checkbox name="resetCa" />
+                Restore system trust
+              </Label>
+            )}
+            <CredentialFields secure includePassword={false} />
+          </CollapsibleContent>
+        </Collapsible>
+      )}
+      {result && (
+        <Alert variant="destructive">
+          <AlertDescription>{result}</AlertDescription>
+        </Alert>
+      )}
+      <div className="actions connection-form-actions">
+        <Button type="submit" variant="outline" disabled={pending}>
+          Save
+        </Button>
+        <Button
+          type="submit"
+          name="operation"
+          value="save-connect"
+          disabled={pending}
+        >
+          {pending
+            ? "Working…"
+            : savedTarget
+              ? "Retry connection"
+              : "Save & Connect"}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+export function WorkspaceControls({
+  active,
+  records,
+  existing,
+}: {
+  active?: string
+  records: { id: string; name: string }[]
+  existing: { id: string; name: string }[]
+}) {
+  const router = useRouter()
+  const [creating, setCreating] = useState(false)
+  const [error, change, pending] = useActionState(
+    async (_: string, fields: FormData) => {
+      try {
+        let id = fields.get("workspace")
+        if (!id) {
+          const name = String(fields.get("name") ?? "").trim()
+          const profiles = fields.has("includeProfiles")
+            ? existing.map(({ id }) => id)
+            : []
+          const workspace = await api<{ id: string }>("/workspaces", {
+            method: "POST",
+            body: JSON.stringify({
+              name,
+              profiles,
+              activeProfile: profiles[0],
+            }),
+          })
+          id = workspace.id
+        }
+        await api(`/workspaces/${encodeURIComponent(String(id))}/open`, {
+          method: "POST",
+        })
+        setCreating(false)
+        router.refresh()
+        return ""
       } catch (error) {
         return errorText(error)
       }
@@ -67,116 +457,106 @@ export function ProfileForm({ profile }: { profile?: Profile }) {
     ""
   )
   return (
-    <form className="form-stack" action={submit}>
-      <label>
-        Profile name
-        <input
-          name="name"
-          required
-          maxLength={256}
-          defaultValue={profile?.name}
-        />
-      </label>
-      <label>
-        Host
-        <input
-          name="host"
-          required
-          maxLength={253}
-          defaultValue={profile?.host ?? "127.0.0.1"}
-          className="mono"
-        />
-      </label>
-      <div className="field-grid">
-        <label>
-          Port
-          <input
-            name="port"
-            type="number"
-            min={1}
-            max={65535}
+    <div className="workspace-connection-controls">
+      {(records.length > 1 || (!active && records.length > 0)) && (
+        <form action={change} className="actions">
+          <FieldLabel htmlFor="workspace-select">Workspace</FieldLabel>
+          <NativeSelect
+            id="workspace-select"
+            name="workspace"
             required
-            defaultValue={profile?.port ?? 8883}
-          />
-        </label>
-        <label>
-          Protocol
-          <select name="protocol" defaultValue={profile?.protocol ?? "5.0"}>
-            <option>5.0</option>
-            <option>3.1.1</option>
-          </select>
-        </label>
-      </div>
-      <label>
-        Transport
-        <select name="transport" defaultValue={profile?.transport ?? "tls"}>
-          <option value="tls">TLS</option>
-          <option value="wss">WSS</option>
-          <option value="tcp">TCP</option>
-          <option value="ws">WS</option>
-        </select>
-      </label>
-      <label>
-        WebSocket path
-        <input
-          name="websocketPath"
-          defaultValue={profile?.websocketPath ?? ""}
-          placeholder="/mqtt"
-        />
-      </label>
-      <label>
-        Client ID
-        <input
-          name="clientId"
-          defaultValue={profile?.clientId}
-          placeholder="Generated when empty"
-        />
-      </label>
-      <label>
-        Username
-        <input
-          name="username"
-          autoComplete="off"
-          defaultValue={profile?.username ?? ""}
-        />
-      </label>
-      <label>
-        CA certificate file (PEM or DER)
-        <input name="ca" type="file" accept=".pem,.crt,.cer,.der" />
-      </label>
-      {profile?.customCa && (
-        <label className="checkbox-field">
-          <input name="resetCa" type="checkbox" /> Restore system trust
-        </label>
+            defaultValue={active ?? ""}
+          >
+            <NativeSelectOption value="" disabled>
+              Select a workspace
+            </NativeSelectOption>
+            {records.map(({ id, name }) => (
+              <NativeSelectOption key={id} value={id}>
+                {name}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+          <Button type="submit" variant="outline" disabled={pending}>
+            Open
+          </Button>
+        </form>
       )}
-      <label className="checkbox-field">
-        <input
-          name="reconnect"
-          type="checkbox"
-          defaultChecked={profile?.reconnect}
-        />{" "}
-        Reconnect automatically after transient failures
-      </label>
-      <label className="checkbox-field">
-        <input
-          name="persistentSession"
-          type="checkbox"
-          defaultChecked={profile?.persistentSession}
-        />{" "}
-        Resume broker sessions with this client ID
-      </label>
-      <div className="actions">
-        <Button type="submit" disabled={pending}>
-          {pending ? "Saving…" : "Save profile"}
-        </Button>
-      </div>
-      {result && <p role="status">{result}</p>}
+      <GlassDialog
+        open={creating}
+        onOpenChange={setCreating}
+        title="New workspace"
+        description="Group your saved broker connections."
+        trigger={<Button disabled={pending}>New workspace</Button>}
+      >
+        <form className="form-stack" action={change}>
+          <Field>
+            <FieldLabel htmlFor="workspace-name">Workspace name</FieldLabel>
+            <Input id="workspace-name" name="name" required maxLength={256} />
+          </Field>
+          {existing.length > 0 && (
+            <Label className="checkbox-field">
+              <Checkbox name="includeProfiles" />
+              Include existing unassigned connections
+            </Label>
+          )}
+          {error && (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+          <Button type="submit" disabled={pending}>
+            Create workspace
+          </Button>
+        </form>
+      </GlassDialog>
+      {error && <p role="status">{error}</p>}
+    </div>
+  )
+}
+
+export function ProfileRowAction({ profile }: Readonly<{ profile: Profile }>) {
+  const router = useRouter()
+  const [error, disconnect, pending] = useActionState(async () => {
+    try {
+      await api(`/profiles/${profile.id}/connection`, { method: "DELETE" })
+      router.refresh()
+      return ""
+    } catch (error) {
+      return errorText(error)
+    }
+  }, "")
+  if (profile.connection.state === "disconnected")
+    return (
+      <Button
+        variant="outline"
+        nativeButton={false}
+        render={<Link href={`/workbench/${profile.id}?open=1`} />}
+      >
+        Open
+      </Button>
+    )
+
+  return (
+    <form action={disconnect}>
+      <Button type="submit" variant="outline" disabled={pending}>
+        {profile.connection.state === "connected"
+          ? "Disconnect"
+          : "Cancel connection"}
+      </Button>
+      {error && <p role="alert">{error}</p>}
     </form>
   )
 }
 
-export function ProfileConnection({ profile }: { profile: Profile }) {
+export function ProfileConnection({
+  profile,
+  workspaceId,
+}: {
+  profile: Profile
+  workspaceId?: string
+}) {
   const router = useRouter()
+  const [editing, setEditing] = useState(false)
   const connected = profile.connection.state === "connected"
   const waiting =
     profile.connection.state === "connecting" ||
@@ -202,18 +582,11 @@ export function ProfileConnection({ profile }: { profile: Profile }) {
         } else if (operation === "disconnect") {
           await api(path + "/connection", { method: "DELETE" })
         } else {
-          const pfxBase64 = await fileBase64(fields.get("pfx"))
           await api(path + "/connect", {
             method: "POST",
-            body: JSON.stringify({
-              password: fields.get("password") || undefined,
-              cert: await fileText(fields.get("cert")),
-              key: await fileText(fields.get("key")),
-              pfx: pfxBase64,
-              passphrase: fields.get("passphrase") || undefined,
-              allowPlaintext: fields.has("allowPlaintext"),
-            }),
+            body: JSON.stringify(await connectionCredentials(fields)),
           })
+          router.push(`/workbench/${profile.id}`)
         }
         router.refresh()
         return "Connection updated"
@@ -230,70 +603,21 @@ export function ProfileConnection({ profile }: { profile: Profile }) {
         <Status tone={connected ? "good" : "neutral"}>
           {profile.connection.state}
         </Status>
-        <Button render={<Link href={`/workbench/${profile.id}`} />}>
+        <Button
+          variant="outline"
+          nativeButton={false}
+          render={<Link href={`/workbench/${profile.id}`} />}
+        >
           Open workbench
         </Button>
-        <a
-          className="text-link"
-          href={`/api/profiles/${profile.id}/backup`}
-          download
-        >
-          Export profile
-        </a>
       </div>
       <form className="form-stack" action={submit}>
         {!connected && !waiting && (
-          <>
-            {profile.username && (
-              <label>
-                Password for this session
-                <input name="password" type="password" autoComplete="off" />
-              </label>
-            )}
-            {["tcp", "ws"].includes(profile.transport) ? (
-              <label className="checkbox-field">
-                <input name="allowPlaintext" type="checkbox" /> Allow this
-                unencrypted connection
-              </label>
-            ) : (
-              <details className="form-details">
-                <summary>Mutual TLS credentials for this session</summary>
-                <div className="form-stack">
-                  <label>
-                    Client certificate
-                    <input name="cert" type="file" accept=".pem,.crt" />
-                  </label>
-                  <label>
-                    Private key
-                    <input name="key" type="file" accept=".pem,.key" />
-                  </label>
-                  <label>
-                    Or a PKCS#12 bundle
-                    <input name="pfx" type="file" accept=".p12,.pfx" />
-                  </label>
-                  <label>
-                    Passphrase
-                    <input
-                      name="passphrase"
-                      type="password"
-                      autoComplete="off"
-                    />
-                  </label>
-                </div>
-              </details>
-            )}
-          </>
+          <CredentialFields
+            secure={brokerTransports[profile.transport].secure}
+          />
         )}
         <div className="actions">
-          <Button
-            type="submit"
-            name="operation"
-            value="duplicate"
-            variant="outline"
-            disabled={pending}
-          >
-            Duplicate profile
-          </Button>
           <Button
             type="submit"
             disabled={pending}
@@ -306,27 +630,59 @@ export function ProfileConnection({ profile }: { profile: Profile }) {
                 ? "Disconnect"
                 : "Connect"}
           </Button>
-          {!connected && !waiting && (
-            <Button
-              type="submit"
-              variant="outline"
-              disabled={pending}
-              name="operation"
-              value="archive"
-            >
-              Archive profile
-            </Button>
-          )}
         </div>
+        {(!workspaceId || (!connected && !waiting)) && (
+          <Collapsible className="connection-advanced">
+            <CollapsibleTrigger
+              render={<Button type="button" variant="ghost" size="sm" />}
+            >
+              Profile actions
+              <ChevronDown data-icon="inline-end" />
+            </CollapsibleTrigger>
+            <CollapsibleContent className="connection-options">
+              <div className="actions">
+                {!workspaceId && (
+                  <Button
+                    type="submit"
+                    name="operation"
+                    value="duplicate"
+                    variant="outline"
+                    disabled={pending}
+                  >
+                    Duplicate profile
+                  </Button>
+                )}
+                {!connected && !waiting && (
+                  <Button
+                    type="submit"
+                    variant="outline"
+                    disabled={pending}
+                    name="operation"
+                    value="archive"
+                  >
+                    Archive profile
+                  </Button>
+                )}
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
+        )}
         {result && <p role="status">{result}</p>}
       </form>
       {!connected && !waiting && (
         <GlassDialog
+          open={editing}
+          onOpenChange={setEditing}
           title="Edit profile"
+          className="connection-dialog"
           description={profile.name}
           trigger={<Button variant="outline">Edit profile</Button>}
         >
-          <ProfileForm profile={profile} />
+          <ProfileForm
+            profile={profile}
+            workspaceId={workspaceId}
+            onSaved={() => setEditing(false)}
+          />
         </GlassDialog>
       )}
     </div>
@@ -362,15 +718,15 @@ export function ImportProfile() {
       trigger={<Button variant="outline">Import profile</Button>}
     >
       <form className="form-stack" action={submit}>
-        <label>
+        <Label>
           Profile backup
-          <input
+          <Input
             type="file"
             name="backup"
             accept=".json,application/json"
             required
           />
-        </label>
+        </Label>
         <Button type="submit" disabled={pending}>
           Import and save
         </Button>

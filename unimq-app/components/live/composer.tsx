@@ -1,25 +1,46 @@
 "use client"
 
-import { useActionState, useState } from "react"
 import { Button } from "@/components/ui/button"
-import { GlassDialog } from "@/components/workbench/ui"
+import {
+  Sheet,
+  SheetTrigger,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetDescription,
+  SheetFooter,
+  SheetClose,
+} from "@/components/ui/sheet"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { Checkbox } from "@/components/ui/checkbox"
+import { FieldGroup } from "@/components/ui/field"
+import { Label } from "@/components/ui/label"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { useActionState, useState } from "react"
+import { ArrowUpRight, CheckCircle2, AlertCircle } from "lucide-react"
 import { api, errorText } from "./api"
 import type { Draft, Template } from "./types"
 
 export function Composer({
   profileId,
+  profileName,
   connected,
   initial,
-  replayObservedAt,
   savedTemplates,
-  onPublished,
 }: {
   profileId: string
+  profileName: string
   connected: boolean
   initial: Draft
-  replayObservedAt?: number
   savedTemplates: Template[]
-  onPublished: () => void
 }) {
   const [draft, setDraft] = useState(initial)
   const [topicEdited, setTopicEdited] = useState(false)
@@ -29,12 +50,6 @@ export function Composer({
       ? JSON.stringify(initial.properties, null, 2)
       : ""
   )
-  const originalProperties =
-    initial.properties && Object.keys(initial.properties).length
-      ? JSON.stringify(initial.properties, null, 2)
-      : ""
-  const isReplay = replayObservedAt !== undefined
-  const expiry = initial.properties?.messageExpiryInterval
   function updateDraft(change: Partial<Draft>) {
     setTopicEdited(true)
     setDraft({ ...draft, topic: activeTopic, ...change })
@@ -62,18 +77,6 @@ export function Composer({
           return "Template saved"
         }
         if (
-          replayObservedAt !== undefined &&
-          expiry !== undefined &&
-          properties === originalProperties
-        ) {
-          const remaining =
-            expiry -
-            Math.ceil(Math.max(0, Date.now() - replayObservedAt) / 1000)
-          if (remaining <= 0)
-            return "Original message expiry elapsed. Edit the MQTT 5 properties to set a new expiry."
-          command.properties.messageExpiryInterval = remaining
-        }
-        if (
           command.retain &&
           command.payload === "" &&
           form.get("confirmClear") !== "on"
@@ -83,7 +86,6 @@ export function Composer({
           method: "POST",
           body: JSON.stringify({ ...command, requestId: crypto.randomUUID() }),
         })
-        onPublished()
         return `Publish outcome: ${published.state}`
       } catch (error) {
         return errorText(error)
@@ -92,162 +94,195 @@ export function Composer({
     ""
   )
   return (
-    <GlassDialog
-      title={isReplay ? "Review replay draft" : "Publish message"}
-      description="Review the broker, topic, and payload before sending."
-      sheet
-      trigger={<Button>{isReplay ? "Replay" : "Publish"}</Button>}
-    >
-      <form className="form-stack" action={submit}>
-        {!isReplay && templates.length > 0 && (
-          <label>
-            Load template
-            <select
-              defaultValue=""
-              onChange={async (event) => {
-                const value = event.target.value
-                if (!value) return
-                try {
-                  const loaded = await api<Draft>(
-                    root + "/templates/" + encodeURIComponent(value)
-                  )
-                  setTopicEdited(true)
-                  setDraft({
-                    topic: loaded.topic,
-                    payload: loaded.payload,
-                    encoding: loaded.encoding,
-                    qos: loaded.qos,
-                    retain: loaded.retain,
+    <Sheet>
+      <SheetTrigger render={<Button />}>
+        <ArrowUpRight data-icon="inline-start" />
+        Publish
+      </SheetTrigger>
+      <SheetContent className="publish-sheet">
+        <SheetHeader>
+          <SheetTitle>Publish message</SheetTitle>
+          <SheetDescription>
+            Review the broker, topic, and payload before sending.
+          </SheetDescription>
+        </SheetHeader>
+        <form className="form-stack publish-form" action={submit}>
+          <FieldGroup>
+            <dl className="publish-scope">
+              <dt>Broker</dt>
+              <dd>{profileName}</dd>
+            </dl>
+            {templates.length > 0 && (
+              <Label>
+                Load template
+                <NativeSelect
+                  defaultValue=""
+                  onChange={async (event) => {
+                    const value = event.target.value
+                    if (!value) return
+                    try {
+                      const loaded = await api<Draft>(
+                        root + "/templates/" + encodeURIComponent(value)
+                      )
+                      setTopicEdited(true)
+                      setDraft({
+                        topic: loaded.topic,
+                        payload: loaded.payload,
+                        encoding: loaded.encoding,
+                        qos: loaded.qos,
+                        retain: loaded.retain,
+                      })
+                      setProperties(
+                        loaded.properties
+                          ? JSON.stringify(loaded.properties, null, 2)
+                          : ""
+                      )
+                      setTemplateError("")
+                    } catch (error) {
+                      setTemplateError(errorText(error))
+                    }
+                  }}
+                >
+                  <NativeSelectOption value="">
+                    Select template
+                  </NativeSelectOption>
+                  {templates.map((item) => (
+                    <NativeSelectOption key={item.id} value={item.id}>
+                      {item.name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </Label>
+            )}
+            <Label>
+              Topic
+              <Input
+                required
+                value={activeTopic}
+                className="mono"
+                onChange={(event) => updateDraft({ topic: event.target.value })}
+              />
+            </Label>
+            <Label>
+              Payload encoding
+              <NativeSelect
+                value={draft.encoding}
+                onChange={(event) =>
+                  updateDraft({
+                    encoding: event.target.value as Draft["encoding"],
                   })
-                  setProperties(
-                    loaded.properties
-                      ? JSON.stringify(loaded.properties, null, 2)
-                      : ""
-                  )
-                  setTemplateError("")
-                } catch (error) {
-                  setTemplateError(errorText(error))
                 }
-              }}
+              >
+                <NativeSelectOption value="utf8">Text</NativeSelectOption>
+                <NativeSelectOption value="json">JSON</NativeSelectOption>
+                <NativeSelectOption value="hex">Hex</NativeSelectOption>
+                <NativeSelectOption value="base64">Base64</NativeSelectOption>
+              </NativeSelect>
+            </Label>
+            <Label>
+              Payload
+              <Textarea
+                rows={7}
+                className="mono"
+                value={draft.payload}
+                onChange={(event) =>
+                  updateDraft({ payload: event.target.value })
+                }
+              />
+            </Label>
+            <FieldGroup className="field-grid">
+              <div>
+                <p id="publish-qos">QoS</p>
+                <ToggleGroup
+                  aria-labelledby="publish-qos"
+                  variant="outline"
+                  spacing={0}
+                  value={[String(draft.qos)]}
+                  onValueChange={(values) => {
+                    const next = values[0]
+                    if (next === "0" || next === "1" || next === "2")
+                      updateDraft({ qos: Number(next) as Draft["qos"] })
+                  }}
+                >
+                  <ToggleGroupItem value="0">0</ToggleGroupItem>
+                  <ToggleGroupItem value="1">1</ToggleGroupItem>
+                  <ToggleGroupItem value="2">2</ToggleGroupItem>
+                </ToggleGroup>
+              </div>
+              <Label className="checkbox-field">
+                <Checkbox
+                  checked={draft.retain}
+                  onCheckedChange={(value) => updateDraft({ retain: value })}
+                />
+                Retain message
+              </Label>
+            </FieldGroup>
+            {draft.retain && draft.payload === "" && (
+              <Label className="checkbox-field">
+                <Checkbox name="confirmClear" />
+                Clear the broker’s retained value for this topic
+              </Label>
+            )}
+            <Collapsible className="form-details">
+              <CollapsibleTrigger
+                render={<Button type="button" variant="ghost" size="sm" />}
+              >
+                MQTT 5 properties
+              </CollapsibleTrigger>
+              <CollapsibleContent className="form-stack">
+                <Label>
+                  Properties as JSON
+                  <Textarea
+                    rows={4}
+                    value={properties}
+                    onChange={(event) => {
+                      updateDraft({})
+                      setProperties(event.target.value)
+                    }}
+                  />
+                </Label>
+              </CollapsibleContent>
+            </Collapsible>
+            <Alert>
+              {connected ? <CheckCircle2 /> : <AlertCircle />}
+              <AlertTitle>Review summary</AlertTitle>
+              <AlertDescription>
+                {connected
+                  ? `Ready to submit to ${profileName} at QoS ${draft.qos}. Broker acknowledgement and subscriber delivery are separate.`
+                  : "Connect the broker to publish this draft."}
+              </AlertDescription>
+            </Alert>
+            <Label>
+              Template name
+              <Input name="name" maxLength={256} />
+            </Label>
+            <Button
+              type="submit"
+              name="intent"
+              value="template"
+              variant="outline"
+              disabled={pending}
             >
-              <option value="">Select template</option>
-              {templates.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <label>
-          Topic
-          <input
-            required
-            value={activeTopic}
-            className="mono"
-            onChange={(event) => updateDraft({ topic: event.target.value })}
-          />
-        </label>
-        <div className="field-grid">
-          <label>
-            QoS
-            <select
-              value={draft.qos}
-              onChange={(event) =>
-                updateDraft({
-                  qos: Number(event.target.value) as Draft["qos"],
-                })
-              }
+              Save template
+            </Button>
+            {templateError && <p role="alert">{templateError}</p>}
+            {result && <p role="status">{result}</p>}
+          </FieldGroup>
+          <SheetFooter>
+            <SheetClose render={<Button variant="outline" />}>
+              Discard
+            </SheetClose>
+            <Button
+              type="submit"
+              name="intent"
+              value="publish"
+              disabled={pending || !connected}
             >
-              <option>0</option>
-              <option>1</option>
-              <option>2</option>
-            </select>
-          </label>
-          <label>
-            Payload encoding
-            <select
-              value={draft.encoding}
-              onChange={(event) =>
-                updateDraft({
-                  encoding: event.target.value as Draft["encoding"],
-                })
-              }
-            >
-              <option value="utf8">Text</option>
-              <option value="json">JSON</option>
-              <option value="hex">Hex</option>
-              <option value="base64">Base64</option>
-            </select>
-          </label>
-        </div>
-        <label>
-          Payload
-          <textarea
-            rows={8}
-            className="mono"
-            value={draft.payload}
-            onChange={(event) => updateDraft({ payload: event.target.value })}
-          />
-        </label>
-        <label className="checkbox-field">
-          <input
-            type="checkbox"
-            checked={draft.retain}
-            onChange={(event) => updateDraft({ retain: event.target.checked })}
-          />{" "}
-          Retain message
-        </label>
-        {draft.retain && draft.payload === "" && (
-          <label className="checkbox-field">
-            <input type="checkbox" name="confirmClear" />
-            Clear the broker’s retained value for this topic
-          </label>
-        )}
-        <details className="form-details">
-          <summary>MQTT 5 properties</summary>
-          {isReplay && expiry !== undefined && (
-            <p className="muted">
-              The original expiry is reduced by the time elapsed since capture.
-              Edit the properties to set a new expiry.
-            </p>
-          )}
-          <label>
-            Properties as JSON
-            <textarea
-              rows={4}
-              value={properties}
-              onChange={(event) => {
-                updateDraft({})
-                setProperties(event.target.value)
-              }}
-            />
-          </label>
-        </details>
-        <Button
-          type="submit"
-          name="intent"
-          value="publish"
-          disabled={pending || !connected}
-        >
-          Publish
-        </Button>
-        <label>
-          Template name
-          <input name="name" maxLength={256} />
-        </label>
-        <Button
-          type="submit"
-          name="intent"
-          value="template"
-          variant="outline"
-          disabled={pending}
-        >
-          Save template
-        </Button>
-        {templateError && <p role="alert">{templateError}</p>}
-        {result && <p role="status">{result}</p>}
-      </form>
-    </GlassDialog>
+              Publish
+            </Button>
+          </SheetFooter>
+        </form>
+      </SheetContent>
+    </Sheet>
   )
 }

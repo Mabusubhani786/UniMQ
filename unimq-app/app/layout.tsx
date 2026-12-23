@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils"
 
 export const metadata = {
   title: "UniMQ Workbench",
-  description: "MQTT topics, messages, and diagnostics",
+  description: "Live MQTT topics and payloads",
 }
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" })

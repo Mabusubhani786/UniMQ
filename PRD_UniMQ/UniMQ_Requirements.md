@@ -2,7 +2,7 @@
 
 ## 1. Product Overview
 
-UniMQ is a secure, cross-platform MQTT desktop application for connecting to brokers, subscribing to topics, publishing messages, inspecting payloads, managing message history, and monitoring real-time MQTT communication.
+UniMQ is a secure, cross-platform MQTT desktop application for connecting to brokers, subscribing to topics, publishing messages, inspecting payloads and monitoring real-time MQTT communication.
 
 The application must remain clean, modular, scalable, secure, and maintainable. The current repository represents a Phase 1 MQTT desktop prototype with partially implemented workflows.
 
@@ -36,10 +36,10 @@ The application must remain clean, modular, scalable, secure, and maintainable. 
 - Validate certificate formats, expiration dates and certificate/key compatibility.
 - Enable server certificate and hostname verification by default.
 - Store credentials and private keys securely using operating-system secure storage where available.
-- Never expose credentials or private keys in logs or default profile exports.
+- Never expose credentials or private keys in logs.
 - Support multiple simultaneous connections with independent connection states.
 - Support automatic reconnection with exponential backoff.
-- Support saving, editing, duplicating, deleting, importing and exporting broker profiles.
+- Support saving, editing, duplicating, deleting, and importing broker profiles.
 - Ensure Save & Connect always targets the intended broker profile.
 - Display connection health, status and actionable errors.
 
@@ -79,9 +79,8 @@ MQTT Broker
 - Search, filter and sort topics.
 - Support wildcard subscriptions (`+` and `#`).
 - Display latest payloads, message counts, timestamps and activity heatmaps.
-- Support favorites, persistent pins and subscription presets.
+- Support subscription presets.
 - Copy topic names, complete topic paths, individual payloads and available data under selected branches.
-- Export selected topic data.
 - Populate the Publish panel automatically when a concrete topic is selected.
 
 ## 4. Payload Inspection and Copy Operations
@@ -147,9 +146,9 @@ Object
 - Copy individual properties, values, nested objects and arrays.
 - Copy JSON property paths and support JSONPath extraction.
 - Copy selected topic branches using an explicit structured representation that preserves topic paths and payload types.
-- For binary data, provide lossless HEX or Base64 copying and raw-byte export.
+- For binary data, provide lossless HEX or Base64 copying.
 - Preserve data types and avoid unintended transformations.
-- Support payload diff, inferred JSON schemas, validation, replay and persistent message pins.
+- Support inferred JSON schemas and validation.
 
 ## 5. Subscription Management
 
@@ -167,42 +166,13 @@ Object
 - Support text, structured and binary payloads.
 - Support QoS 0–2, retained messages and MQTT 5 message properties.
 - Support payload formatting, validation, templates and presets.
-- Support message replay and publishing history.
 - Reject invalid topic names and wildcard publish destinations.
 - Display publishing status and errors, distinguishing client submission, broker acknowledgement where applicable, and observed receipt.
-
-## 7. Message History
-
-- Maintain configurable per-topic and global history limits.
-- Support in-memory and persistent history.
-- Store timestamps, direction, QoS, retain flags and payload sizes.
-- Support filtering, sorting, pause and resume, and persistent message pins.
-- Support clearing individual topic or broker-specific history.
-- Maintain configurable retention policies and bounded memory and disk consumption.
-- With a per-topic limit of 50, receiving 60 messages must retain the latest 50 in ordinary topic history.
-
-## 8. Message Search
-
-- Search topic names using MQTT wildcards.
-- Search payload content using text, regular expressions and JSON properties.
-- Filter by date range, QoS and direction.
-- Combine topic and payload conditions.
-- Highlight matches and support saved searches.
-- Search persisted message history.
-
-## 9. Message Export and Live Streaming
-
-- Export individual messages, selected topics, topic branches and broker-specific messages.
-- Support JSON, NDJSON, CSV and raw payload formats where applicable.
-- Stream filtered messages to files with one JSON object per line for NDJSON.
-- Support topic and payload filters, transformation previews, file rotation and size limits.
-- Support interruption recovery and explicit start/stop controls.
-- Preserve message integrity during export.
 
 ## 10. Desktop Operations
 
 - Multiple simultaneous broker connections.
-- Persistent profiles, workspaces, application settings and history.
+- Persistent profiles, workspaces, application settings.
 - Connection health dashboard and live throughput statistics.
 - Configurable themes, keyboard shortcuts and command palette.
 - Application logs, error monitoring and secure local storage.
@@ -217,15 +187,12 @@ Object
 | 2 | Embedded MQTT broker | Start a local broker and exchange messages with external clients. | Planned for Phase 2. |
 | 3 | MQTT message routing | Match topic and payload conditions, enqueue a message and inspect it. | Planned across queue and rule engine phases. |
 | 4 | Delayed job scheduling | Schedule a publish, track completion and observe receipt. | Planned for Phase 4. |
-| 5 | Bounded message history | Receive 60 messages with a per-topic limit of 50 and inspect the latest 50. | Partial: global in-memory buffer only. |
-| 6 | Live file streaming | Select a file and filters, stream NDJSON and stop writing. | Placeholder. |
-| 7 | Stored message search | Combine topic wildcard and payload query to retrieve matching messages. | Placeholder. |
-| 8 | State restoration | Restore profiles, settings, workspaces and persisted history; later restore queues, jobs and rules. | Partial: profiles and history held in memory. |
+| 8 | State restoration | Restore profiles, settings, workspaces ; later restore queues, jobs and rules. | Partial: workspace restoration remains to be qualified. |
 | 9 | Topic-based publishing | Select a topic, populate the Publish panel, send and verify receipt. | Partial: topic selection exists; publishing unwired. |
 
 ## 12. Core Application Data Flow
 
-External MQTT broker → Connection management → MQTT event processing → Payload detection and parsing → Topic tree, history and live inspection → Copy, search, export and publish operations.
+External MQTT broker → Connection management → MQTT event processing → Topic tree → Latest payload inspection, copy and publish.
 
 ## 13. Architecture and Development Standards
 
@@ -251,10 +218,7 @@ External MQTT broker → Connection management → MQTT event processing → Pay
 | P0 | Payload viewer | Structured inspection and format detection |
 | P0 | Copy operations | Topic paths, payloads, properties and branches |
 | P0 | Publishing | Topic-based publishing and validation |
-| P1 | History | Bounded and persistent message history |
 | P1 | Persistence | Profiles, settings and workspaces |
-| P1 | Search | Topic and payload search |
-| P1 | Export | File export and live streaming |
 | P1 | Monitoring | Connection health and throughput |
 | P2 | Embedded broker | Local MQTT broker |
 | P2 | Message queues | Queue management |
@@ -265,7 +229,7 @@ External MQTT broker → Connection management → MQTT event processing → Pay
 
 Build UniMQ as a production-grade MQTT desktop client and message exploration platform.
 
-**Connect → Subscribe → Receive → Organize → Inspect → Copy → Publish → Persist → Search → Export**
+**Connect → Subscribe → Receive → Organize → Inspect → Copy → Publish**
 
 Prioritize secure MQTT connectivity, hierarchical topic exploration, structured payload visualization, format-aware copying and reliable publishing. Support future embedded broker, message queue, rule engine and scheduling capabilities without significant restructuring of the core application.
 

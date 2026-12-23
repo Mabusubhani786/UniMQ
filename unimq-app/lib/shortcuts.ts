@@ -2,9 +2,6 @@ export const commands = {
   palette: "Command palette",
   workbench: "Workbench",
   connections: "Connections",
-  history: "History & Search",
-  exports: "Exports",
-  diagnostics: "Diagnostics",
   settings: "Settings",
 } as const
 

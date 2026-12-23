@@ -2,10 +2,9 @@
 
 import { Dialog } from "@base-ui/react/dialog"
 import {
-  Activity,
   Cable,
+  Server,
   ChevronDown,
-  Download,
   Menu,
   Moon,
   Network,
@@ -15,13 +14,18 @@ import {
   Terminal,
 } from "lucide-react"
 import Link from "next/link"
+import Image from "next/image"
 import { useTheme } from "next-themes"
 import { Button } from "@/components/ui/button"
+import { SidebarMenu, SidebarMenuItem } from "@/components/ui/sidebar"
 import { GlassDialog, Status } from "./ui"
 import { usePathname, useRouter } from "next/navigation"
+import type { Profile } from "@/components/live/types"
 import { api } from "@/components/live/api"
 import { defaultShortcuts, type Command, type Shortcuts } from "@/lib/shortcuts"
 import { useEffect, useRef, useState, type ReactNode } from "react"
+import wordmark from "@/public/unimq-wordmark.png"
+import mark from "@/src-tauri/icons/icon.png"
 
 const navigation = {
   connections: {
@@ -31,23 +35,8 @@ const navigation = {
   },
   workbench: {
     title: "Workbench",
-    path: "/",
+    path: "/workbench",
     icon: Terminal,
-  },
-  history: {
-    title: "History & Search",
-    path: "/history",
-    icon: Search,
-  },
-  exports: {
-    title: "Exports",
-    path: "/exports",
-    icon: Download,
-  },
-  diagnostics: {
-    title: "Diagnostics",
-    path: "/diagnostics",
-    icon: Activity,
   },
   settings: {
     title: "Settings",
@@ -60,15 +49,104 @@ const views = Object.keys(navigation) as (keyof typeof navigation)[]
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const pathname = usePathname()
-  const view = views.find(
-    (key) =>
-      navigation[key].path === pathname ||
-      pathname.startsWith(navigation[key].path + "/")
-  )
+  const profileId =
+    pathname.startsWith("/workbench/") || pathname.startsWith("/connections/")
+      ? pathname.split("/")[2]
+      : undefined
+  const [chrome, setChrome] = useState<{
+    path: string
+    active: { id: string; name: string; activeProfile: string | null } | null
+    records: { id: string; name: string }[]
+    profile?: Profile
+  }>()
+  const context = chrome?.path === pathname ? chrome : undefined
+  const profile = context?.profile
+  const scopedProfileId = profile?.id
+  const workbenchProfileId = profileId ?? scopedProfileId
+  const workbenchPath = workbenchProfileId
+    ? `/workbench/${workbenchProfileId}`
+    : navigation.workbench.path
+  const connected = profile?.connection.state === "connected"
+  const [workspaceError, setWorkspaceError] = useState("")
+  const [workspaceOpen, setWorkspaceOpen] = useState(false)
+  const [opening, setOpening] = useState(false)
+  const view = pathname.startsWith("/workbench/")
+    ? "workbench"
+    : views.find(
+        (key) =>
+          navigation[key].path === pathname ||
+          pathname.startsWith(navigation[key].path + "/")
+      )
   const { resolvedTheme, setTheme } = useTheme()
   const router = useRouter()
   const [shortcuts, setShortcuts] = useState(defaultShortcuts)
   const commandTrigger = useRef<HTMLButtonElement | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    let refreshing = false
+    async function load() {
+      if (refreshing) return
+      refreshing = true
+      const signal = controller.signal
+      try {
+        const [workspace, scoped] = await Promise.all([
+          api<Pick<NonNullable<typeof chrome>, "active" | "records">>(
+            "/workspaces",
+            { signal }
+          ),
+          profileId
+            ? api<Profile>(`/profiles/${encodeURIComponent(profileId)}`, {
+                signal,
+              }).catch(() => undefined)
+            : undefined,
+        ])
+        const id = workspace.active?.activeProfile
+        const profile = profileId
+          ? scoped
+          : id
+            ? await api<Profile>(`/profiles/${encodeURIComponent(id)}`, {
+                signal,
+              }).catch(() => undefined)
+            : (
+                await api<{ records: Profile[] }>("/profiles", { signal })
+              ).records.find(
+                ({ connection }) => connection.state === "connected"
+              )
+        if (!signal.aborted)
+          setChrome({ ...workspace, path: pathname, profile })
+      } catch {
+        // The chrome is secondary to the current page.
+      } finally {
+        refreshing = false
+      }
+    }
+    void load()
+    const timer = setInterval(load, 3000)
+    return () => {
+      controller.abort()
+      clearInterval(timer)
+    }
+  }, [pathname, profileId])
+
+  async function openWorkspace(id: string) {
+    setOpening(true)
+    setWorkspaceError("")
+    try {
+      await api(`/workspaces/${encodeURIComponent(id)}/open`, {
+        method: "POST",
+      })
+      setWorkspaceOpen(false)
+      router.push("/connections")
+      router.refresh()
+    } catch (error) {
+      setWorkspaceError(
+        error instanceof Error ? error.message : "Unable to open workspace"
+      )
+    } finally {
+      setOpening(false)
+    }
+  }
+
   useEffect(() => {
     const controller = new AbortController()
     function refreshShortcuts() {
@@ -103,51 +181,84 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         (name) => shortcuts[name] === chord
       )
       if (!command) return
+      if (command === "workbench") {
+        const target = profileId ?? scopedProfileId
+        event.preventDefault()
+        router.push(target ? `/workbench/${target}` : navigation.workbench.path)
+        return
+      }
       event.preventDefault()
       if (command === "palette") commandTrigger.current?.click()
       else router.push(navigation[command].path)
     }
     window.addEventListener("keydown", shortcut)
     return () => window.removeEventListener("keydown", shortcut)
-  }, [router, shortcuts])
+  }, [router, shortcuts, profileId, scopedProfileId])
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-view={view}>
       <a className="skip-nav" href="#main-content">
         Skip to content
       </a>
       <header className="glass-chrome app-header">
         <Link href="/" className="brand">
-          <Network aria-hidden="true" />
-          <span>UniMQ</span>
+          <picture>
+            <source media="(max-width: 599px)" srcSet={mark.src} />
+            <Image
+              src={wordmark}
+              alt="UniMQ"
+              width={108}
+              height={36}
+              unoptimized
+            />
+          </picture>
         </Link>
         <GlassDialog
+          open={workspaceOpen}
+          onOpenChange={setWorkspaceOpen}
           title="Workspaces"
           description="Open or manage saved workspaces."
           trigger={
             <Button variant="outline" className="workspace-trigger">
               <Network data-icon="inline-start" />
-              Workspaces
+              {context?.active?.name ?? "Workspaces"}
               <ChevronDown data-icon="inline-end" />
             </Button>
           }
         >
-          <div className="glass-card workspace-option">
-            <div>
-              <strong>Workspaces</strong>
-              <p className="muted">MQTT Workbench · Local runtime</p>
-            </div>
-            <Link href="/settings" className="text-link">
-              Settings
-            </Link>
+          <div className="form-stack">
+            {context?.records.map((workspace) => (
+              <Button
+                key={workspace.id}
+                variant="outline"
+                disabled={opening}
+                onClick={() => void openWorkspace(workspace.id)}
+              >
+                {workspace.name}
+                {workspace.id === context.active?.id && (
+                  <Status tone="good">Active</Status>
+                )}
+              </Button>
+            ))}
+            {workspaceError && <p role="alert">{workspaceError}</p>}
+            <Dialog.Close
+              render={<Link href="/settings" className="text-link" />}
+            >
+              Manage workspaces
+            </Dialog.Close>
           </div>
         </GlassDialog>
         <p className="broker-context">
-          <strong>MQTT Workbench</strong>
-          <span className="mono muted">Local runtime</span>
+          <Server size={14} aria-hidden="true" />
+          <strong>{profile?.name ?? "MQTT Workbench"}</strong>
+          <span className="mono muted">{profile?.host ?? "Local runtime"}</span>
         </p>
         <div className="header-actions">
-          <Status>Local</Status>
+          <Status tone={connected ? "good" : "neutral"}>
+            <span className="capitalize">
+              {profile?.connection.state ?? "Local"}
+            </span>
+          </Status>
           <GlassDialog
             title="Command palette"
             description="Navigate the workbench."
@@ -172,7 +283,12 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               {views.map((key) => {
                 const { title, path, icon: Icon } = navigation[key]
                 return (
-                  <Dialog.Close key={key} render={<Link href={path} />}>
+                  <Dialog.Close
+                    key={key}
+                    render={
+                      <Link href={key === "workbench" ? workbenchPath : path} />
+                    }
+                  >
                     <Icon aria-hidden="true" />
                     {title}
                   </Dialog.Close>
@@ -213,7 +329,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                       key={key}
                       render={
                         <Link
-                          href={path}
+                          href={key === "workbench" ? workbenchPath : path}
                           aria-current={view === key ? "page" : undefined}
                         />
                       }
@@ -229,20 +345,29 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <nav className="app-nav" aria-label="Main navigation">
-        {views.map((key) => {
-          const { title, path, icon: Icon } = navigation[key]
-          return (
-            <Link
-              href={path}
-              key={key}
-              aria-current={view === key ? "page" : undefined}
-              title={title}
-            >
-              <Icon aria-hidden="true" />
-              <span>{title}</span>
-            </Link>
-          )
-        })}
+        <SidebarMenu>
+          {views.map((key) => {
+            const { title, path, icon: Icon } = navigation[key]
+            return (
+              <SidebarMenuItem key={key}>
+                <Button
+                  variant="ghost"
+                  nativeButton={false}
+                  render={
+                    <Link
+                      href={key === "workbench" ? workbenchPath : path}
+                      aria-current={view === key ? "page" : undefined}
+                      title={title}
+                    />
+                  }
+                >
+                  <Icon aria-hidden="true" />
+                  <span>{title}</span>
+                </Button>
+              </SidebarMenuItem>
+            )
+          })}
+        </SidebarMenu>
       </nav>
       <main id="main-content" className="app-main" tabIndex={-1}>
         {children}
@@ -250,9 +375,8 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       <footer className="app-footer">
         <span>
           <RadioIndicator />
-          MQTT Workbench
+          {profile?.connection.state ?? "MQTT Workbench"}
         </span>
-        <span>Local runtime</span>
       </footer>
     </div>
   )

@@ -20,6 +20,12 @@
 
 # production
 /build
+/native-core/target/
+/src-tauri/target/
+/src-tauri/gen/
+/desktop-renderer/.next/
+/desktop-renderer/out/
+/desktop-renderer/next-env.d.ts
 
 # misc
 .DS_Store

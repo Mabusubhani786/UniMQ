@@ -1,26 +1,24 @@
-import { Session } from "@/components/live/session"
-import type { Subscription, Template } from "@/components/live/types"
-import { subscriptions } from "@/server/workbench/broker"
-import { history, topics } from "@/server/workbench/history"
-import { searches, templates } from "@/server/workbench/preferences"
+import { WorkspaceLive } from "@/components/live/workspace-live"
+import { workspaceLive } from "@/server/workbench/broker"
+import { templates } from "@/server/workbench/preferences"
 import { profileForPage } from "../../profile-for-page"
 
 export default async function Page({
   params,
+  searchParams,
 }: {
   params: Promise<{ profileId: string }>
+  searchParams: Promise<{ open?: string | string[] }>
 }) {
   const { profileId } = await params
   const profile = profileForPage(profileId)
   return (
-    <Session
+    <WorkspaceLive
       key={profileId}
       profile={profile}
-      initial={history(profileId, { limit: 50 })}
-      initialTopics={topics(profileId, null, undefined)}
-      initialSubscriptions={subscriptions(profileId) as Subscription[]}
-      savedSearches={searches(profileId)}
-      templates={templates(profileId) as Template[]}
+      initial={workspaceLive(profileId)}
+      savedTemplates={templates(profileId)}
+      openConnection={(await searchParams).open === "1"}
     />
   )
 }

@@ -16,33 +16,55 @@ import {
   type publication,
   type subscription,
 } from "./input.ts"
-import { recordMessage } from "./history.ts"
-import { recordConnectionEvent } from "./diagnostics.ts"
+import { inspectPayload } from "./payload.ts"
+import { routeInbound } from "./routing.ts"
 import { claimBrokerRuntime } from "./ownership.ts"
-import { closeExports, exportObservation, liveExport } from "./live-export.ts"
-import { getProfile, withDatabase, type Sqlite } from "./profiles.ts"
-
-interface Traffic {
-  received: number
-  sent: number
-  bytes: number
-}
-
-function traffic(): Traffic {
-  return { received: 0, sent: 0, bytes: 0 }
-}
+import {
+  getProfile,
+  isWorkspaceProfile,
+  withDatabase,
+  type Sqlite,
+} from "./profiles.ts"
 
 interface Connection {
   profileId: string
   generationId: string
+  connectionOnly: boolean
   sessionId: string
   revision: number
   client: MqttClient
   state: "connecting" | "connected"
   busy: boolean
   stopping: boolean
-  captureFailures: number
-  traffic: Map<number, Traffic>
+  workspaceView?: WorkspaceView
+}
+
+interface WorkspaceMessage {
+  id: string
+  sequence: number
+  topic: string
+  receivedAt: number
+  qos: number
+  retained: boolean
+  size: number
+  messages: number
+  preview: Buffer
+}
+
+interface WorkspaceView {
+  filters: Set<string>
+  topics: Map<string, WorkspaceMessage>
+  bytes: number
+  started: boolean
+  sequence: number
+}
+
+const workspacePreviewBytes = 16 * 1024
+const workspaceTopicLimit = 512
+const workspaceBufferBytes = 2 * 1024 * 1024
+
+function messageSize(message: WorkspaceMessage) {
+  return message.topic.length * 2 + message.preview.length
 }
 
 type ConnectCredentials = z.infer<typeof credentials>
@@ -143,19 +165,16 @@ function optionsFor(p: Profile, auth: z.infer<typeof credentials>) {
       "This broker endpoint is not configured in UNIMQ_BROKER_ENDPOINTS"
     )
   }
-  if (
-    !secure &&
-    (!auth.allowPlaintext ||
-      p.username !== null ||
-      auth.password !== undefined ||
-      auth.cert ||
-      auth.pfx)
-  ) {
+  if (!secure && !auth.allowPlaintext)
     throw new ApiError(
       400,
-      "Plaintext requires confirmation and a profile without credentials"
+      "Confirm the unencrypted connection before connecting"
     )
-  }
+  if (!secure && (auth.cert || auth.key || auth.pfx))
+    throw new ApiError(
+      400,
+      "Client certificates require MQTT over TLS or secure WebSocket"
+    )
   if (auth.password !== undefined && p.username === null)
     throw new ApiError(400, "Set a username before supplying a password")
   if (p.passwordSecretId || p.clientIdentityId || p.websocketSecretId)
@@ -221,22 +240,12 @@ function optionsFor(p: Profile, auth: z.infer<typeof credentials>) {
 
 export function connectionStatus(profileId: string) {
   const active = connections.get(profileId)
-  const lastMinute = traffic()
-  const second = Math.floor(Date.now() / 1000)
-  for (const [time, bucket] of active?.traffic ?? []) {
-    if (time <= second - 60 || time > second) continue
-    lastMinute.received += bucket.received
-    lastMinute.sent += bucket.sent
-    lastMinute.bytes += bucket.bytes
-  }
   return {
-    lastMinute,
     state:
       active?.state ??
       (retries.has(profileId) ? "reconnecting" : "disconnected"),
     reconnectAttempt: retries.get(profileId)?.attempt ?? 0,
-    generationId: active?.generationId ?? null,
-    captureFailures: active?.captureFailures ?? 0,
+    generationId: active && !active.connectionOnly ? active.generationId : null,
   }
 }
 
@@ -247,7 +256,7 @@ function finish(
 ) {
   if (connections.get(connection.profileId) !== connection) return
   connections.delete(connection.profileId)
-  closeExports(connection.generationId)
+  if (connection.connectionOnly) return
   withDatabase((sqlite) =>
     sqlite
       .transaction(() => {
@@ -275,11 +284,6 @@ function finish(
       WHERE profile_id=? AND generation_id=? AND state IN ('reserved','submitted')`
           )
           .run(now, connection.profileId, connection.generationId)
-        recordConnectionEvent(
-          sqlite,
-          connection.profileId,
-          reason ?? "disconnected"
-        )
       })
       .immediate()
   )
@@ -287,42 +291,72 @@ function finish(
 
 function observe(
   connection: Connection,
-  packet: Parameters<typeof recordMessage>[1]
+  topic: string,
+  payload: Buffer,
+  packet: { qos: number; retain: boolean }
 ) {
   if (
     connections.get(connection.profileId) !== connection ||
-    connection.state !== "connected"
+    connection.stopping
   )
     return
-  const second = Math.floor(Date.now() / 1000)
-  const bucket = connection.traffic.get(second) ?? traffic()
-  if (packet.operationId) bucket.sent++
-  else bucket.received++
-  bucket.bytes += packet.payload.length
-  if (!connection.traffic.has(second)) {
-    for (const time of connection.traffic.keys()) {
-      if (time <= second - 60 || time > second) connection.traffic.delete(time)
-    }
-    connection.traffic.set(second, bucket)
+
+  const view = (connection.workspaceView ??= {
+    filters: new Set(),
+    topics: new Map(),
+    bytes: 0,
+    started: false,
+    sequence: 0,
+  })
+  const previous = view.topics.get(topic)
+  if (previous) {
+    view.bytes -= messageSize(previous)
+    view.topics.delete(topic)
   }
-  if (!packet.operationId) exportObservation(connection.generationId, packet)
-  try {
-    recordMessage(connection, packet)
-  } catch {
-    connection.captureFailures++
+  const message: WorkspaceMessage = {
+    id: previous?.id ?? randomUUID(),
+    sequence: ++view.sequence,
+    topic,
+    receivedAt: Date.now(),
+    qos: packet.qos,
+    retained: packet.retain,
+    size: payload.length,
+    messages: (previous?.messages ?? 0) + 1,
+    preview: Buffer.from(payload.subarray(0, workspacePreviewBytes)),
+  }
+  view.topics.set(topic, message)
+  view.bytes += messageSize(message)
+  while (
+    view.topics.size > workspaceTopicLimit ||
+    view.bytes > workspaceBufferBytes
+  ) {
+    const oldest = view.topics.values().next().value!
+    view.bytes -= messageSize(oldest)
+    view.topics.delete(oldest.topic)
+  }
+
+  if (!connection.connectionOnly && payload.length <= payloadLimit) {
     try {
-      withDatabase((sqlite) => {
-        const now = Date.now()
+      withDatabase((sqlite) =>
         sqlite
-          .prepare(
-            `INSERT INTO history_gaps
-          (profile_id,generation_id,consumer,reason_code,known_count,unknown_loss,from_ms,to_ms)
-          VALUES (?,?,'history','capture_rejected',1,0,?,?)`
+          .transaction(() =>
+            routeInbound(
+              sqlite,
+              connection.profileId,
+              randomUUID(),
+              {
+                topic,
+                payload,
+                qos: packet.qos,
+                retain: packet.retain,
+              },
+              message.receivedAt
+            )
           )
-          .run(connection.profileId, connection.generationId, now, now)
-      })
+          .immediate()
+      )
     } catch {
-      /* The live counter remains available when the store is unavailable. */
+      // A failed queue operation cannot interrupt live message delivery.
     }
   }
 }
@@ -447,31 +481,88 @@ function generationConnected(
             current.id,
             connection.generationId
           )
-        recordConnectionEvent(sqlite, current.id, "connected")
       })
       .immediate()
   )
   connection.state = "connected"
 }
 
+function brokerConnectError(code: unknown) {
+  switch (code) {
+    case 4:
+    case 5:
+    case 134:
+    case 135:
+      return new ApiError(
+        403,
+        "The broker rejected authentication. Check the username and password, and confirm the account can connect."
+      )
+    case 1:
+    case 132:
+      return new ApiError(
+        502,
+        "The broker rejected the MQTT version. Try MQTT 3.1.1 in the connection settings."
+      )
+    case "ECONNREFUSED":
+      return new ApiError(
+        502,
+        "The broker port refused the connection. Check the host, port, and transport."
+      )
+    case "ETIMEDOUT":
+      return new ApiError(
+        502,
+        "The broker did not respond in time. Check the endpoint and network."
+      )
+    case "ERR_TLS_CERT_ALTNAME_INVALID":
+      return new ApiError(
+        502,
+        "The broker certificate does not match the host. Use the hostname in its certificate."
+      )
+    case "CERT_HAS_EXPIRED":
+    case "DEPTH_ZERO_SELF_SIGNED_CERT":
+    case "SELF_SIGNED_CERT_IN_CHAIN":
+    case "UNABLE_TO_VERIFY_LEAF_SIGNATURE":
+      return new ApiError(
+        502,
+        "The broker certificate could not be verified. Check its validity and the CA certificate."
+      )
+    default:
+      return new ApiError(
+        502,
+        "Broker connection failed. Check the endpoint and transport settings."
+      )
+  }
+}
+
 export async function connectProfile(
   profileId: string,
   auth: ConnectCredentials,
-  retry?: { revision: number; attempt: number }
+  expected?: { revision: number; attempt?: number }
 ) {
   if (connections.has(profileId))
     throw new ApiError(409, "This broker already has an active connection")
+  const { p, connectionOnly } = withDatabase(
+    (sqlite) => ({
+      p: getProfile(sqlite, profileId),
+      connectionOnly: isWorkspaceProfile(sqlite, profileId),
+    }),
+    true
+  )
+  if (
+    expected &&
+    (p.revision !== expected.revision ||
+      (expected.attempt !== undefined && !p.reconnectEnabled))
+  ) {
+    throw new ApiError(409, "The broker profile changed before connecting")
+  }
   cancelRetry(profileId)
   if (connections.size + retries.size >= 10)
     throw new ApiError(429, "The connection limit is 10")
-  const p = withDatabase((sqlite) => getProfile(sqlite, profileId), true)
-  if (retry && (p.revision !== retry.revision || !p.reconnectEnabled)) {
-    throw new ApiError(
-      409,
-      "The broker profile changed before the reconnect attempt"
-    )
-  }
   const options = optionsFor(p, auth)
+  if (connectionOnly) {
+    options.clean = true
+    if (options.properties) options.properties.sessionExpiryInterval = 0
+  }
   let wsTls: TLSSocket | undefined
   const wsOptions = {
     followRedirects: false,
@@ -492,48 +583,53 @@ export async function connectProfile(
   const connection: Connection = {
     profileId,
     generationId: randomUUID(),
+    connectionOnly,
     sessionId: randomUUID(),
     revision: p.revision,
     state: "connecting",
     client,
     busy: true,
     stopping: false,
-    captureFailures: 0,
-    traffic: new Map(),
   }
-  withDatabase((sqlite) =>
-    sqlite
-      .transaction(() => {
-        claimBrokerRuntime(sqlite)
-        if (
+  if (!connectionOnly)
+    withDatabase((sqlite) =>
+      sqlite
+        .transaction(() => {
+          claimBrokerRuntime(sqlite)
+          if (getProfile(sqlite, profileId).revision !== p.revision)
+            throw new ApiError(
+              409,
+              "The broker profile changed before connecting"
+            )
+          if (
+            sqlite
+              .prepare(
+                "SELECT 1 FROM connection_generations WHERE profile_id=? AND ended_at_ms IS NULL"
+              )
+              .get(profileId)
+          ) {
+            throw new ApiError(
+              409,
+              "An unresolved connection generation exists for this profile"
+            )
+          }
           sqlite
             .prepare(
-              "SELECT 1 FROM connection_generations WHERE profile_id=? AND ended_at_ms IS NULL"
-            )
-            .get(profileId)
-        ) {
-          throw new ApiError(
-            409,
-            "An unresolved connection generation exists for this profile"
-          )
-        }
-        sqlite
-          .prepare(
-            `INSERT INTO connection_generations
+              `INSERT INTO connection_generations
       (profile_id,generation_id,revision,transport,mqtt_version,started_at_ms,state)
       VALUES (?,?,?,?,?,?,'connecting')`
-          )
-          .run(
-            profileId,
-            connection.generationId,
-            p.revision,
-            p.transport,
-            p.protocol,
-            Date.now()
-          )
-      })
-      .immediate()
-  )
+            )
+            .run(
+              profileId,
+              connection.generationId,
+              p.revision,
+              p.transport,
+              p.protocol,
+              Date.now()
+            )
+        })
+        .immediate()
+    )
   connections.set(profileId, connection)
   const failure: { kind: "unknown" | "transient" | "permanent" } = {
     kind: "unknown",
@@ -552,17 +648,13 @@ export async function connectProfile(
         transientCodes.has(code)
           ? "transient"
           : "permanent"
-      reject(
-        new ApiError(
-          502,
-          "Broker connection failed. Check credentials, TLS trust, and the endpoint."
-        )
-      )
+      reject(brokerConnectError(code))
     })
     client.once("close", () => {
       reject(new ApiError(502, "The broker connection closed"))
       try {
         const shouldReconnect =
+          !connectionOnly &&
           !connection.stopping &&
           connection.state === "connected" &&
           failure.kind !== "permanent"
@@ -590,7 +682,8 @@ export async function connectProfile(
             throw new ApiError(502, "Could not verify the TLS connection")
           protocol = version === "TLSv1.2" ? "1.2" : "1.3"
         }
-        generationConnected(connection, protocol, packet)
+        if (connectionOnly) connection.state = "connected"
+        else generationConnected(connection, protocol, packet)
         sessionPresent = packet.sessionPresent
         resolve()
       } catch (error) {
@@ -598,23 +691,7 @@ export async function connectProfile(
       }
     })
     client.on("message", (topic, payload, packet) =>
-      observe(connection, {
-        topic,
-        payload,
-        qos: packet.qos,
-        retain: packet.retain,
-        dup: packet.dup,
-        properties: packet.properties
-          ? {
-              contentType: packet.properties.contentType,
-              payloadFormatIndicator: packet.properties.payloadFormatIndicator,
-              messageExpiryInterval: packet.properties.messageExpiryInterval,
-              responseTopic: packet.properties.responseTopic,
-              correlationData:
-                packet.properties.correlationData?.toString("base64"),
-            }
-          : undefined,
-      })
+      observe(connection, topic, payload, packet)
     )
     try {
       client.connect()
@@ -625,6 +702,7 @@ export async function connectProfile(
 
   try {
     await deadline(handshake, 9000)
+    if (connectionOnly) return connectionStatus(profileId)
     const intents = withDatabase((sqlite) => {
       const desired = readIntents(sqlite, profileId)
       if (!sessionPresent) return desired.filter((intent) => intent.desired)
@@ -672,6 +750,7 @@ export async function connectProfile(
       client.end(true)
     }
     if (
+      !connectionOnly &&
       !connection.stopping &&
       connection.state === "connecting" &&
       p.reconnectEnabled &&
@@ -680,7 +759,7 @@ export async function connectProfile(
           error instanceof ApiError &&
           error.message.includes("in time")))
     ) {
-      scheduleRetry(profileId, p.revision, auth, (retry?.attempt ?? 0) + 1)
+      scheduleRetry(profileId, p.revision, auth, (expected?.attempt ?? 0) + 1)
     }
     throw error
   } finally {
@@ -688,7 +767,7 @@ export async function connectProfile(
   }
 }
 
-function live(profileId: string) {
+function readyConnection(profileId: string): Connection {
   const connection = connections.get(profileId)
   if (
     !connection ||
@@ -701,12 +780,118 @@ function live(profileId: string) {
   return connection
 }
 
-export function streamProfile(
+function live(profileId: string) {
+  const connection = readyConnection(profileId)
+  if (connection.connectionOnly)
+    throw new ApiError(409, "This operation requires a managed broker session")
+  return connection
+}
+
+export function workspaceLive(profileId: string, selectedId?: string) {
+  const connection = connections.get(profileId)
+  const connected = connection?.state === "connected"
+  const view = connected ? connection.workspaceView : undefined
+  const topics = [...(view?.topics.values() ?? [])].reverse()
+  const selected = topics.find(({ id }) => id === selectedId)
+  return {
+    connected,
+    started: Boolean(view?.started),
+    canPublish: connected && !connection.connectionOnly,
+    filters: [...(view?.filters ?? [])],
+    topics: topics.map(({ id, topic, receivedAt, messages, sequence }) => ({
+      id,
+      topic,
+      receivedAt,
+      messages: messages ?? 1,
+      sequence: sequence ?? 0,
+    })),
+    selected: selected
+      ? {
+          id: selected.id,
+          topic: selected.topic,
+          receivedAt: selected.receivedAt,
+          qos: selected.qos,
+          retained: selected.retained,
+          size: selected.size,
+          truncated: selected.size > selected.preview.length,
+          payload: inspectPayload(selected.preview),
+        }
+      : null,
+  }
+}
+
+export async function startWorkspaceLive(profileId: string) {
+  if (connections.get(profileId)?.workspaceView?.started) return
+  await changeWorkspaceFilter(profileId, "#", "subscribe")
+}
+
+export function livePayload(profileId: string, id: string) {
+  const view = connections.get(profileId)?.workspaceView
+  const message = [...(view?.topics.values() ?? [])].find(
+    (row) => row.id === id
+  )
+  if (!message) throw new ApiError(404, "Live payload not found")
+  if (message.size > message.preview.length)
+    throw new ApiError(413, "Payload exceeds the live inspection limit")
+  return message.preview
+}
+
+export async function changeWorkspaceFilter(
   profileId: string,
   filter: string,
-  signal: AbortSignal
+  action: "subscribe" | "unsubscribe"
 ) {
-  return liveExport(live(profileId).generationId, filter, signal)
+  const connection = readyConnection(profileId)
+  if (
+    filter.startsWith("$share/") &&
+    connection.client.options.protocolVersion !== 5
+  )
+    throw new ApiError(400, "Shared subscriptions require MQTT 5.0")
+  const view = (connection.workspaceView ??= {
+    filters: new Set(),
+    topics: new Map(),
+    bytes: 0,
+    started: false,
+    sequence: 0,
+  })
+  view.started = true
+  const { filters } = view
+  const subscribing = action === "subscribe"
+  if (filters.has(filter) === subscribing) return
+  if (subscribing && filters.size >= 16)
+    throw new ApiError(429, "Remove a subscription before adding another")
+  connection.busy = true
+  try {
+    let accepted: boolean
+    try {
+      if (subscribing) {
+        const grants = await deadline(
+          connection.client.subscribeAsync(filter, { qos: 0 })
+        )
+        accepted = !grants.length || grants[0]?.qos === 0
+      } else {
+        const packet = await deadline(
+          connection.client.unsubscribeAsync(filter)
+        )
+        accepted =
+          packet?.cmd === "unsuback" &&
+          (!packet.granted?.length ||
+            packet.granted.every((code) => code < 128))
+      }
+    } catch {
+      await disconnectProfile(profileId)
+      throw new ApiError(
+        502,
+        "The subscription change could not be confirmed. Reconnect the broker to continue."
+      )
+    }
+    if (!accepted)
+      throw new ApiError(502, "The broker rejected the subscription change")
+    if (subscribing) filters.add(filter)
+    else filters.delete(filter)
+  } finally {
+    connection.busy = false
+  }
 }
 
 export async function disconnectProfile(profileId: string) {
@@ -949,7 +1134,7 @@ interface PublishRow {
 export async function publish(
   profileId: string,
   input: Publish,
-  replayObservedAt?: number
+  scheduled?: { occurrenceId: string; token: string }
 ) {
   const payload = payloadBytes(input)
   const properties = JSON.stringify(input.properties ?? {})
@@ -964,6 +1149,8 @@ export async function publish(
     true
   )
   if (previous) {
+    if (scheduled)
+      throw new ApiError(409, "This scheduled publish already has a request")
     if (
       previous.profile_id !== profileId ||
       previous.topic !== input.topic ||
@@ -978,23 +1165,6 @@ export async function publish(
   const connection = live(profileId)
   if (connection.client.options.protocolVersion !== 5 && properties !== "{}") {
     throw new ApiError(400, "Publish properties require MQTT 5.0")
-  }
-  let outboundProperties = input.properties
-  if (
-    replayObservedAt !== undefined &&
-    input.properties?.messageExpiryInterval !== undefined
-  ) {
-    const elapsed = Math.ceil(Math.max(0, Date.now() - replayObservedAt) / 1000)
-    const remaining = input.properties.messageExpiryInterval - elapsed
-    if (remaining <= 0)
-      throw new ApiError(
-        409,
-        "Original MQTT message expiry elapsed. Create a new publish to set a new expiry."
-      )
-    outboundProperties = {
-      ...input.properties,
-      messageExpiryInterval: remaining,
-    }
   }
   const id = randomUUID()
   withDatabase((sqlite) =>
@@ -1034,14 +1204,31 @@ export async function publish(
             "UPDATE publish_operations SET state='submitted' WHERE profile_id=? AND operation_id=?"
           )
           .run(profileId, id)
+        if (scheduled) {
+          const changed = sqlite
+            .prepare(
+              `UPDATE job_occurrences SET state='submitted',publish_operation_id=?,updated_at_ms=?
+            WHERE occurrence_id=? AND profile_id=? AND state='claimed' AND claim_token=? AND claim_expires_at_ms>?`
+            )
+            .run(
+              id,
+              now,
+              scheduled.occurrenceId,
+              profileId,
+              scheduled.token,
+              now
+            )
+          if (!changed.changes)
+            throw new ApiError(409, "The scheduled publish claim expired")
+        }
       })
       .immediate()
   )
   let state = "unknown"
   try {
-    const correlationData = outboundProperties?.correlationData
-    const packetProperties = outboundProperties && {
-      ...outboundProperties,
+    const correlationData = input.properties?.correlationData
+    const packetProperties = input.properties && {
+      ...input.properties,
       correlationData: correlationData
         ? Buffer.from(correlationData, "base64")
         : undefined,
@@ -1075,14 +1262,5 @@ export async function publish(
       )
       .run(state, Date.now(), profileId, id)
   )
-  if (state === "sent" || state === "acknowledged")
-    observe(connection, {
-      topic: input.topic,
-      payload,
-      qos: input.qos,
-      retain: input.retain,
-      operationId: id,
-      properties: outboundProperties,
-    })
   return { id, state }
 }

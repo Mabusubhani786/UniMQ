@@ -1,10 +1,30 @@
 "use client"
 
-import Link from "next/link"
+import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert"
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+} from "@/components/ui/card"
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
+import { FieldGroup, FieldSet, FieldLegend } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Checkbox } from "@/components/ui/checkbox"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
+import { Button } from "@/components/ui/button"
+import { Database, Upload } from "lucide-react"
+import { Empty, Status } from "@/components/workbench/ui"
 import { useTheme } from "next-themes"
 import { useActionState } from "react"
 import { useRouter } from "next/navigation"
-import { Button } from "@/components/ui/button"
 import { commands, type Shortcuts } from "@/lib/shortcuts"
 import { api, errorText } from "./api"
 
@@ -13,10 +33,12 @@ export function WorkspaceSettings({
   initialTheme,
   initialWorkspaces,
   initialShortcuts,
+  activeWorkspaceId,
 }: {
   profiles: { id: string; name: string }[]
   initialTheme: string
   initialShortcuts: Shortcuts
+  activeWorkspaceId?: string
   initialWorkspaces: {
     id: string
     name: string
@@ -83,90 +105,249 @@ export function WorkspaceSettings({
     },
     ""
   )
+  const [openStatus, open, opening] = useActionState(
+    async (_: string, fields: FormData) => {
+      try {
+        const id = encodeURIComponent(String(fields.get("workspace")))
+        await api(`/workspaces/${id}/open`, { method: "POST" })
+        router.push("/connections")
+        router.refresh()
+        return ""
+      } catch (error) {
+        return errorText(error)
+      }
+    },
+    ""
+  )
+  const [transferStatus, transfer, transferring] = useActionState(
+    async (_: string, fields: FormData) => {
+      try {
+        const file = fields.get("bundle")
+        if (!(file instanceof File) || file.size === 0 || file.size > 64 * 1024)
+          return "Choose a workspace JSON file under 64 KiB."
+        const bundle: unknown = JSON.parse(await file.text())
+        if (
+          !bundle ||
+          typeof bundle !== "object" ||
+          !("version" in bundle) ||
+          bundle.version !== 1 ||
+          !("workspace" in bundle)
+        )
+          return "Choose a UniMQ workspace configuration (version 1)."
+        await api("/workspaces", {
+          method: "POST",
+          body: JSON.stringify(bundle.workspace),
+        })
+        router.refresh()
+        return "Workspace imported"
+      } catch (error) {
+        return errorText(error)
+      }
+    },
+    ""
+  )
+  const storage = (
+    <Card>
+      <CardHeader>
+        <CardTitle>Local storage &amp; persistence</CardTitle>
+        <CardDescription>
+          Workspace configuration on this machine.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Alert>
+          <Database />
+          <AlertTitle>Local SQLite storage</AlertTitle>
+          <AlertDescription>
+            UniMQ stores profiles and workspaces locally. Connection passwords
+            are supplied when connecting.
+          </AlertDescription>
+        </Alert>
+      </CardContent>
+    </Card>
+  )
+  const configuration = (
+    <Card>
+      <CardHeader>
+        <CardTitle>Workspace configuration bundle</CardTitle>
+        <CardDescription>
+          Transfers workspace names and broker profile references. The
+          destination needs the corresponding profiles. Credentials and payloads
+          are excluded.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="settings-content">
+        <form action={transfer} className="form-stack">
+          <FieldGroup>
+            <Label>
+              Import workspace
+              <Input
+                type="file"
+                name="bundle"
+                accept="application/json,.json"
+                required
+              />
+            </Label>
+          </FieldGroup>
+          <Button variant="outline" type="submit" disabled={transferring}>
+            <Upload data-icon="inline-start" />
+            Import config
+          </Button>
+        </form>
+        {transferStatus && <p role="status">{transferStatus}</p>}
+      </CardContent>
+    </Card>
+  )
   return (
     <div className="form-stack">
-      <form className="glass-card live-panel form-stack" action={submit}>
-        <h2>Appearance</h2>
-        <label>
-          Theme
-          <select defaultValue={initialTheme} name="theme">
-            <option value="system">System</option>
-            <option value="dark">Dark</option>
-            <option value="light">Light</option>
-          </select>
-        </label>
-        <Button type="submit" disabled={pending}>
-          Save appearance
-        </Button>
-        {status && <p role="status">{status}</p>}
-      </form>
-      <form className="glass-card live-panel form-stack" action={saveShortcuts}>
-        <h2>Keyboard shortcuts</h2>
-        {Object.entries(commands).map(([command, label]) => (
-          <label key={command}>
-            {label}
-            <select
-              name={command}
-              defaultValue={initialShortcuts[command as keyof Shortcuts] ?? ""}
-            >
-              <option value="">Disabled</option>
-              <option value="Mod+K">Ctrl or ⌘ + K</option>
-              {Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ").map((letter) => (
-                <option key={letter} value={`Mod+Shift+${letter}`}>
-                  Ctrl or ⌘ + Shift + {letter}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
-        <Button type="submit" disabled={savingShortcuts}>
-          Save shortcuts
-        </Button>
-        {shortcutStatus && <p role="status">{shortcutStatus}</p>}
-      </form>
-      <form
-        className="glass-card live-panel form-stack"
-        action={createWorkspace}
+      <Tabs
+        defaultValue="workspaces"
+        orientation="vertical"
+        className="settings-layout"
       >
-        <h2>New workspace</h2>
-        <label>
-          Name
-          <input name="name" required maxLength={256} />
-        </label>
-        <fieldset>
-          <legend>Broker profiles</legend>
-          {profiles.map((profile) => (
-            <label className="checkbox-field" key={profile.id}>
-              <input type="checkbox" value={profile.id} name="profiles" />{" "}
-              {profile.name}
-            </label>
-          ))}
-        </fieldset>
-        <Button type="submit" disabled={saving}>
-          Save workspace
-        </Button>
-        {workspaceStatus && <p role="status">{workspaceStatus}</p>}
-      </form>
-      {initialWorkspaces.length > 0 && (
-        <ul className="glass-card plain-list live-panel">
-          {initialWorkspaces.map((workspace) => (
-            <li key={workspace.id}>
-              <strong>{workspace.name}</strong>
-              <span className="muted">
-                {workspace.profileCount} broker profiles
-              </span>
-              {workspace.activeProfile && (
-                <Link
-                  className="text-link"
-                  href={`/workbench/${workspace.activeProfile}`}
+        <TabsList variant="line" aria-label="Settings sections">
+          <TabsTrigger value="workspaces">Workspaces</TabsTrigger>
+          <TabsTrigger value="appearance">Appearance</TabsTrigger>
+          <TabsTrigger value="shortcuts">Keyboard shortcuts</TabsTrigger>
+          <TabsTrigger value="storage">Local storage</TabsTrigger>
+          <TabsTrigger value="transfer">Import workspace</TabsTrigger>
+        </TabsList>
+        <TabsContent value="workspaces">
+          <div className="settings-content">
+            <Card>
+              <CardHeader>
+                <CardTitle>Saved workspaces</CardTitle>
+                <CardDescription>
+                  {initialWorkspaces.length} local workspaces
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {initialWorkspaces.length ? (
+                  <form action={open}>
+                    <ul className="workspace-list">
+                      {initialWorkspaces.map((workspace) => (
+                        <li key={workspace.id}>
+                          <div>
+                            <strong>{workspace.name}</strong>{" "}
+                            {workspace.id === activeWorkspaceId && (
+                              <Status tone="good">Active</Status>
+                            )}
+                            <p className="muted">
+                              {workspace.profileCount} broker profiles
+                              {workspace.activeProfile
+                                ? ` · Broker: ${profiles.find((profile) => profile.id === workspace.activeProfile)?.name ?? "Unavailable"}`
+                                : ""}
+                            </p>
+                          </div>
+                          <Button
+                            type="submit"
+                            name="workspace"
+                            value={workspace.id}
+                            variant="outline"
+                            disabled={opening}
+                          >
+                            Open workspace
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                    {openStatus && <p role="alert">{openStatus}</p>}
+                  </form>
+                ) : (
+                  <Empty title="No saved workspaces">
+                    Save a workspace to group your broker profiles.
+                  </Empty>
+                )}
+              </CardContent>
+            </Card>
+            <Collapsible>
+              <CollapsibleTrigger render={<Button variant="outline" />}>
+                New workspace
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <form
+                  className="settings-form form-stack"
+                  action={createWorkspace}
                 >
-                  Open workbench
-                </Link>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+                  <Label>
+                    Name
+                    <Input name="name" required maxLength={256} />
+                  </Label>
+                  <FieldSet>
+                    <FieldLegend>Broker profiles</FieldLegend>
+                    {profiles.map((profile) => (
+                      <Label className="checkbox-field" key={profile.id}>
+                        <Checkbox value={profile.id} name="profiles" />{" "}
+                        {profile.name}
+                      </Label>
+                    ))}
+                  </FieldSet>
+                  <Button type="submit" disabled={saving}>
+                    Save workspace
+                  </Button>
+                  {workspaceStatus && <p role="status">{workspaceStatus}</p>}
+                </form>
+              </CollapsibleContent>
+            </Collapsible>
+            {storage}
+            {configuration}
+          </div>
+        </TabsContent>
+        <TabsContent value="appearance">
+          {" "}
+          <form className="settings-form form-stack" action={submit}>
+            <h2>Appearance</h2>
+            <Label>
+              Theme
+              <NativeSelect defaultValue={initialTheme} name="theme">
+                <NativeSelectOption value="system">System</NativeSelectOption>
+                <NativeSelectOption value="dark">Dark</NativeSelectOption>
+                <NativeSelectOption value="light">Light</NativeSelectOption>
+              </NativeSelect>
+            </Label>
+            <Button type="submit" disabled={pending}>
+              Save appearance
+            </Button>
+            {status && <p role="status">{status}</p>}
+          </form>
+        </TabsContent>
+        <TabsContent value="shortcuts">
+          {" "}
+          <form className="settings-form form-stack" action={saveShortcuts}>
+            <h2>Keyboard shortcuts</h2>
+            {Object.entries(commands).map(([command, label]) => (
+              <Label key={command}>
+                {label}
+                <NativeSelect
+                  name={command}
+                  defaultValue={
+                    initialShortcuts[command as keyof Shortcuts] ?? ""
+                  }
+                >
+                  <NativeSelectOption value="">Disabled</NativeSelectOption>
+                  <NativeSelectOption value="Mod+K">
+                    Ctrl or ⌘ + K
+                  </NativeSelectOption>
+                  {Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ").map((letter) => (
+                    <NativeSelectOption
+                      key={letter}
+                      value={`Mod+Shift+${letter}`}
+                    >
+                      Ctrl or ⌘ + Shift + {letter}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </Label>
+            ))}
+            <Button type="submit" disabled={savingShortcuts}>
+              Save shortcuts
+            </Button>
+            {shortcutStatus && <p role="status">{shortcutStatus}</p>}
+          </form>
+        </TabsContent>
+        <TabsContent value="storage">{storage}</TabsContent>
+        <TabsContent value="transfer">{configuration}</TabsContent>
+      </Tabs>
     </div>
   )
 }

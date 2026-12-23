@@ -1,7 +1,7 @@
 import type { NextConfig } from "next"
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["re2-wasm"],
+  serverExternalPackages: ["aedes"],
   devIndicators: false,
   experimental: {
     mcpServer: false,

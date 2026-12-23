@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto"
 import { z } from "zod"
 import {
   ApiError,
-  historyQuery,
   mqtt5Properties,
   id,
   payloadBytes,
@@ -15,10 +14,6 @@ export const workspaceInput = z.strictObject({
   name,
   profiles: z.array(id).max(100),
   activeProfile: id.optional(),
-})
-export const searchInput = z.strictObject({
-  name,
-  query: historyQuery.omit({ before: true }),
 })
 export const templateInput = publication
   .omit({ requestId: true })
@@ -101,6 +96,53 @@ export function workspace(workspaceId: string) {
   }, true)
 }
 
+export function activeWorkspace() {
+  return (
+    withDatabase(
+      (db) =>
+        db
+          .prepare(
+            `
+    SELECT w.workspace_id AS id, w.name, p.profile_id AS activeProfile
+    FROM app_settings s JOIN workspaces w ON w.workspace_id=json_extract(s.value_json, '$')
+    LEFT JOIN workspace_profiles m ON m.workspace_id=w.workspace_id
+      AND m.profile_id=json_extract(w.view_state_json, '$.activeProfile')
+    LEFT JOIN broker_profiles p ON p.profile_id=m.profile_id AND p.lifecycle='active'
+    WHERE s.setting_key='active_workspace'
+  `
+          )
+          .get() as
+          | { id: string; name: string; activeProfile: string | null }
+          | undefined,
+      true
+    ) ?? null
+  )
+}
+
+export function openWorkspace(workspaceId: string) {
+  withDatabase((db) =>
+    db
+      .transaction(() => {
+        const now = Date.now()
+        if (
+          !db
+            .prepare(
+              "UPDATE workspaces SET last_opened_ms=? WHERE workspace_id=?"
+            )
+            .run(now, workspaceId).changes
+        )
+          throw new ApiError(404, "Workspace not found")
+        db.prepare(
+          `INSERT INTO app_settings VALUES ('active_workspace',?,1,?)
+      ON CONFLICT(setting_key) DO UPDATE SET value_json=excluded.value_json,
+      revision=app_settings.revision+1,updated_at_ms=excluded.updated_at_ms`
+        ).run(JSON.stringify(workspaceId), now)
+      })
+      .immediate()
+  )
+  return activeWorkspace()
+}
+
 export function preferences() {
   return withDatabase((db) => {
     const row = db
@@ -124,47 +166,6 @@ export function setPreferences(input: z.infer<typeof preferenceInput>) {
   return input
 }
 
-export function searches(profileId: string) {
-  return withDatabase((db) => {
-    getProfile(db, profileId)
-    const rows = db
-      .prepare(
-        `SELECT s.search_id AS id, s.name,s.query_json AS query FROM saved_searches s
-      JOIN saved_search_profiles p USING(search_id) WHERE p.profile_id=? ORDER BY s.created_at_ms DESC LIMIT 100`
-      )
-      .all(profileId) as { id: string; name: string; query: string }[]
-    return rows.map(({ query, ...row }) => ({
-      ...row,
-      query: JSON.parse(query) as z.infer<typeof searchInput>["query"],
-    }))
-  }, true)
-}
-
-export function saveSearch(
-  profileId: string,
-  input: z.infer<typeof searchInput>
-) {
-  return withDatabase((db) =>
-    db
-      .transaction(() => {
-        getProfile(db, profileId)
-        const id = randomUUID()
-        db.prepare("INSERT INTO saved_searches VALUES (?, ?, 1, ?, 1, ?)").run(
-          id,
-          input.name,
-          JSON.stringify(input.query),
-          Date.now()
-        )
-        db.prepare("INSERT INTO saved_search_profiles VALUES (?, ?)").run(
-          id,
-          profileId
-        )
-        return { id, ...input }
-      })
-      .immediate()
-  )
-}
-
 export function templates(profileId: string) {
   return withDatabase((db) => {
     getProfile(db, profileId)
@@ -173,7 +174,14 @@ export function templates(profileId: string) {
         `SELECT template_id AS id,name,topic,qos,retain,length(payload) AS bytes FROM publish_templates
       WHERE profile_id=? ORDER BY name,template_id LIMIT 100`
       )
-      .all(profileId)
+      .all(profileId) as {
+      id: string
+      name: string
+      topic: string
+      qos: number
+      retain: number
+      bytes: number
+    }[]
   }, true)
 }
 

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { z } from "zod"
-import { message } from "./history.ts"
+import { livePayload } from "./broker.ts"
 import { ApiError, id, parse } from "./input.ts"
 import { jsonView } from "./json-view.ts"
 import { getProfile, withDatabase } from "./profiles.ts"
@@ -31,7 +31,7 @@ export const inferredSchemaInput = schemaInput.pick({ name: true })
 export const validateSchemaInput = z.strictObject({ schemaId: id })
 
 function payloadJson(profileId: string, messageId: string) {
-  const { payload } = message(profileId, messageId)
+  const payload = livePayload(profileId, messageId)
   if (payload.length > 65536)
     throw new ApiError(413, "JSON schema operations support up to 64 KiB")
   let text: string

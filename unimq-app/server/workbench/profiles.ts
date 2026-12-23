@@ -53,6 +53,14 @@ interface ProfileRow {
   cleanStart: number
   sessionExpiry: number | null
 }
+
+export function isWorkspaceProfile(sqlite: Sqlite, profileId: string) {
+  return Boolean(
+    sqlite
+      .prepare("SELECT 1 FROM workspace_profiles WHERE profile_id=? LIMIT 1")
+      .get(profileId)
+  )
+}
 const selection = sql`SELECT p.profile_id AS id, p.display_name AS name, p.current_revision AS revision,
  p.lifecycle, r.host, r.port, r.transport, r.mqtt_version AS protocol, r.websocket_path AS websocketPath,
  r.client_id AS clientId, r.username, r.trust_set_id AS trustSetId, r.password_secret_id AS passwordSecretId,
@@ -184,7 +192,8 @@ function importTrustSet(
 
 export function saveProfile(
   input: ProfileInput,
-  edit?: { id: string; revision: number }
+  edit?: { id: string; revision: number },
+  workspaceId?: string
 ) {
   return withDatabase((sqlite) =>
     sqlite
@@ -281,6 +290,47 @@ export function saveProfile(
               "UPDATE broker_profiles SET display_name=?, current_revision=?, updated_at_ms=? WHERE profile_id=?"
             )
             .run(input.name, revision, time, profileId)
+        if (workspaceId) {
+          if (
+            !sqlite
+              .prepare("SELECT 1 FROM workspaces WHERE workspace_id=?")
+              .get(workspaceId)
+          )
+            throw new ApiError(404, "Workspace not found")
+          if (
+            !sqlite
+              .prepare(
+                "SELECT 1 FROM workspace_profiles WHERE workspace_id=? AND profile_id=?"
+              )
+              .get(workspaceId, profileId)
+          ) {
+            if (edit)
+              throw new ApiError(
+                404,
+                "Broker profile is outside this workspace"
+              )
+            const order = sqlite
+              .prepare(
+                "SELECT COALESCE(MAX(sort_order), -1) + 1 AS next, count(*) AS total FROM workspace_profiles WHERE workspace_id=?"
+              )
+              .get(workspaceId) as { next: number; total: number }
+            if (order.total >= 100)
+              throw new ApiError(
+                409,
+                "This workspace already has 100 connections"
+              )
+            sqlite
+              .prepare("INSERT INTO workspace_profiles VALUES (?, ?, ?)")
+              .run(workspaceId, profileId, order.next)
+            sqlite
+              .prepare(
+                `UPDATE workspaces SET revision=revision+1,
+               view_state_json=CASE WHEN json_extract(view_state_json, '$.activeProfile') IS NULL
+                 THEN json_set(view_state_json, '$.activeProfile', ?) ELSE view_state_json END WHERE workspace_id=?`
+              )
+              .run(profileId, workspaceId)
+          }
+        }
         return publicProfile(getProfile(sqlite, profileId))
       })
       .immediate()
@@ -319,7 +369,7 @@ export const profileBackup = z.strictObject({
   profile: profile.omit({ caDer: true }),
 })
 
-export function exportProfile(
+function profileConfiguration(
   profileId: string
 ): z.infer<typeof profileBackup> {
   return withDatabase((sqlite) => {
@@ -356,7 +406,7 @@ export function exportProfile(
 }
 
 export function duplicateProfile(profileId: string) {
-  const { profile } = exportProfile(profileId)
+  const { profile } = profileConfiguration(profileId)
   return saveProfile({
     ...profile,
     name: `${profile.name.slice(0, 249)} (copy)`,

@@ -1,3 +1,5 @@
+import { parseBrokerEndpoint } from "../lib/broker-endpoint.ts"
+import { formatJsonPayload } from "../lib/format-json-payload.ts"
 import assert from "node:assert/strict"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -11,8 +13,6 @@ import {
   comparePayloads,
 } from "../server/workbench/structured-payload.ts"
 import { matchesFilter } from "../server/workbench/input.ts"
-import { captureFile, recoverCapture } from "../components/live/capture-file.ts"
-
 test("local profile operations persist revisions and reject cross-origin writes", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "unimq-workbench-test-"))
   const previous = process.env.UNIMQ_DB_PATH
@@ -66,6 +66,36 @@ test("local profile operations persist revisions and reject cross-origin writes"
     (await request(path, "PUT", { ...profile, revision: 1 })).status,
     409
   )
+  const saveConnect = (payload: unknown) =>
+    request("/profiles/save-connect", "POST", payload)
+  assert.equal(
+    (
+      await saveConnect({
+        profile,
+        credentials: {},
+        target: { id, revision: 1 },
+      })
+    ).status,
+    409
+  )
+  assert.equal(
+    (await saveConnect({ profile: { ...profile, port: 0 }, credentials: {} }))
+      .status,
+    400
+  )
+  assert.equal((await (await request("/profiles")).json()).records.length, 1)
+
+  const blocked = await saveConnect({
+    profile: { ...profile, name: "Save even when connection fails" },
+    credentials: {},
+  })
+  assert.equal(blocked.status, 201)
+  const saved = await blocked.json()
+  assert.notEqual(saved.profile.id, id)
+  assert.equal(saved.profile.revision, 1)
+  assert.equal(saved.connection.state, "disconnected")
+  assert.match(saved.error, /unencrypted|plaintext/i)
+  assert.equal((await request(`/profiles/${saved.profile.id}`)).status, 200)
   assert.equal(
     (
       await request(path + "/connect", "POST", {
@@ -74,7 +104,6 @@ test("local profile operations persist revisions and reject cross-origin writes"
     ).status,
     400
   )
-  assert.equal((await request(path + "/history")).status, 200)
   const shape = {
     type: "object",
     properties: { temperature: { type: "number" } },
@@ -99,24 +128,47 @@ test("local profile operations persist revisions and reject cross-origin writes"
     ).status,
     400
   )
-  assert.equal(
-    (await request(path + "/export?format=csv")).headers.get("content-type"),
-    "text/csv; charset=utf-8"
-  )
-  const backupResponse = await request(path + "/backup")
-  assert.equal(backupResponse.status, 200)
-  const backup = await backupResponse.json()
-  assert.equal(backup.version, 1)
-  assert.equal(backup.profile.name, "Updated")
-  assert.equal(backup.profile.password, undefined)
+  assert.equal((await request(path + "/backup")).status, 404)
+  const original = await (await request(path)).json()
   const clone = await request(path + "/duplicate", "POST")
   assert.equal(clone.status, 201)
-  assert.notEqual((await clone.json()).clientId, backup.profile.clientId)
-  const imported = await request("/profiles/import", "POST", backup)
+  assert.notEqual((await clone.json()).clientId, original.clientId)
+  const imported = await request("/profiles/import", "POST", {
+    version: 1,
+    profile: {
+      name: "Imported fixture",
+      host: "localhost",
+      port: 1883,
+      transport: "tcp",
+      protocol: "3.1.1",
+      clientId: original.clientId,
+    },
+  })
   assert.equal(imported.status, 201)
-  assert.notEqual((await imported.json()).clientId, backup.profile.clientId)
-  assert.equal((await request(path + "/history?regex=\\d%2B")).status, 200)
-  assert.equal((await request(path + "/history?regex=%5B")).status, 400)
+  assert.notEqual((await imported.json()).clientId, original.clientId)
+  const workspace = await request("/workspaces", "POST", {
+    name: "Factory lab",
+    profiles: [id],
+    activeProfile: id,
+  })
+  assert.equal(workspace.status, 201)
+  const workspaceId = (await workspace.json()).id
+  const open = await request(`/workspaces/${workspaceId}/open`, "POST")
+  assert.equal(open.status, 200)
+  assert.deepEqual(await open.json(), {
+    id: workspaceId,
+    name: "Factory lab",
+    activeProfile: id,
+  })
+  assert.equal((await request("/workspaces/missing/open", "POST")).status, 404)
+  assert.equal(
+    (await (await request("/workspaces")).json()).active.activeProfile,
+    id
+  )
+  assert.equal(
+    (await (await request(path)).json()).connection.state,
+    "disconnected"
+  )
   assert.equal(
     (await request("/settings/shortcuts", "PUT", { palette: "Mod+Shift+J" }))
       .status,
@@ -132,21 +184,7 @@ test("local profile operations persist revisions and reject cross-origin writes"
       .filters,
     1
   )
-  const retention = {
-    maxCount: 1000,
-    maxBytes: 1048576,
-    perTopicCount: 50,
-    perTopicBytes: 262144,
-    maxAgeMs: 3600000,
-  }
-  assert.equal(
-    (await request(path + "/retention", "PUT", retention)).status,
-    200
-  )
-  assert.deepEqual(await (await request(path + "/retention")).json(), {
-    mode: "persistent",
-    ...retention,
-  })
+  assert.equal((await request(path + "/retention")).status, 404)
 
   assert.equal((await request(path, "DELETE")).status, 204)
   assert.equal((await request(path)).status, 404)
@@ -193,63 +231,6 @@ test("MQTT wildcard matching preserves empty levels and system-topic isolation",
   assert.equal(matchesFilter("$SYS/clients", "$SYS/#"), true)
 })
 
-test("capture rotation keeps whole records and recovery preserves the intact prefix", async () => {
-  const committed: string[] = []
-  const decode = new TextDecoder()
-  const encode = new TextEncoder()
-  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window")
-  Object.defineProperty(globalThis, "window", {
-    configurable: true,
-    value: {
-      async showDirectoryPicker() {
-        return {
-          async getFileHandle() {
-            let contents = ""
-            return {
-              async createWritable() {
-                return {
-                  async write(bytes: Uint8Array) {
-                    contents += decode.decode(bytes)
-                  },
-                  async close() {
-                    committed.push(contents)
-                  },
-                  async abort() {
-                    contents = ""
-                  },
-                }
-              },
-            }
-          },
-        }
-      },
-    },
-  })
-  try {
-    const capture = await captureFile(5)
-    await capture.write(encode.encode("1\n"))
-    await capture.write(encode.encode("2\n"))
-    await capture.write(encode.encode("3\n"))
-    assert.deepEqual(committed, ["1\n2\n"])
-    await assert.rejects(
-      capture.write(encode.encode("12345\n")),
-      /complete record/
-    )
-    assert.equal(await capture.finish(), "6 bytes saved in 2 files")
-    assert.deepEqual(committed, ["1\n2\n", "3\n"])
-  } finally {
-    if (previousWindow)
-      Object.defineProperty(globalThis, "window", previousWindow)
-    else Reflect.deleteProperty(globalThis, "window")
-  }
-  const intact = '{"type":"message","topic":"t","base64":"YQ=="}\n'
-  const recovered = await recoverCapture(new Blob([intact, "{"]))
-  assert.equal(await recovered.content.text(), intact)
-  assert.equal(recovered.records, 1)
-  assert.equal(recovered.excluded, 1)
-  assert.equal(recovered.hasEnd, false)
-})
-
 test("structured payload previews preserve literals and accept bounded data-only formats", () => {
   assert.equal(
     structuredPayload(Buffer.from('{"x":9007199254740993}'), "json").tree
@@ -291,4 +272,48 @@ test("structured payload previews preserve literals and accept bounded data-only
       right: { bytes: 3, changed: 1, sampleHex: "02" },
     }
   )
+})
+
+test("structured JSON previews preserve exact values and duplicate keys", () => {
+  const source = '{"value":9007199254740993,"nested":[{},[]],"value":"a,b\\"c"}'
+  const formatted = formatJsonPayload(source)
+  assert.equal(
+    formatted,
+    [
+      "{",
+      '  "value": 9007199254740993,',
+      '  "nested": [',
+      "    {},",
+      "    []",
+      "  ],",
+      '  "value": "a,b\\"c"',
+      "}",
+    ].join("\n")
+  )
+})
+
+test("broker URLs provide transport defaults and keep credentials out of the endpoint", () => {
+  assert.deepEqual(parseBrokerEndpoint("mqtts://[::1]"), {
+    host: "::1",
+    port: 8883,
+    transport: "tls",
+    websocketPath: undefined,
+  })
+  assert.deepEqual(parseBrokerEndpoint("ws://broker.example.com:9001/path"), {
+    host: "broker.example.com",
+    port: 9001,
+    transport: "ws",
+    websocketPath: "/path",
+  })
+  assert.equal(parseBrokerEndpoint("wss://broker.example.com").port, 443)
+  assert.equal(parseBrokerEndpoint("mqtt://broker.example.com").port, 1883)
+  for (const url of [
+    "http://broker.example.com",
+    "mqtt://user:password@example.com",
+    "mqtt://example.com/path",
+    "wss://example.com/path?password=example",
+    "mqtt://example.com:0",
+  ]) {
+    assert.throws(() => parseBrokerEndpoint(url))
+  }
 })
