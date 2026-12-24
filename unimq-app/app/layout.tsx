@@ -37,7 +37,7 @@ export default function RootLayout({
       <body>
         <ThemeProvider>
           <TooltipProvider>{children}</TooltipProvider>
-          <Toaster position="bottom-right" closeButton />
+          <Toaster />
         </ThemeProvider>
       </body>
     </html>

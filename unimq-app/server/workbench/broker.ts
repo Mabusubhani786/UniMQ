@@ -169,22 +169,6 @@ function intentOptions(intent: Subscribe) {
 
 function optionsFor(p: Profile, auth: ConnectCredentials) {
   const secure = p.transport === "tls" || p.transport === "wss"
-  const allowed = (process.env.UNIMQ_BROKER_ENDPOINTS ?? "")
-    .split(",")
-    .map((entry) => entry.trim().toLowerCase())
-  const authority = p.host.includes(":")
-    ? `[${p.host}]:${p.port}`
-    : `${p.host}:${p.port}`
-  if (
-    p.host !== "127.0.0.1" &&
-    p.host !== "::1" &&
-    !allowed.includes(authority)
-  ) {
-    throw new ApiError(
-      403,
-      "This broker endpoint is not configured in UNIMQ_BROKER_ENDPOINTS"
-    )
-  }
   if (!secure && !(auth.allowPlaintext ?? p.allowPlaintext === 1))
     throw new ApiError(
       400,

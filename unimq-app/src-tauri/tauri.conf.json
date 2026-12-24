@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "identifier": "dev.unimq.desktop",
   "build": {
-    "beforeBuildCommand": "npm run build:desktop-renderer",
+    "beforeBuildCommand": "npm exec --offline -- next build desktop-renderer",
     "frontendDist": "../desktop-renderer/out"
   },
   "app": {

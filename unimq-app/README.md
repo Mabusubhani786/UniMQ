@@ -18,7 +18,7 @@ Open a saved broker from **Connections** to go straight to Workbench. UniMQ uses
 
 Incoming messages highlight their topic and ancestor rows. Select a topic to browse or filter up to 50 recent in-memory messages. Payload inspector shows the full received payload, formatted when it is valid JSON, and offers a copy icon next to the exact topic path. **Infer JSON schema** opens a searchable sheet. The selected message sheet has independently scrolling JSON and tree panes, a shared filter, and **Copy payload** and **Export payload** in the footer. Under memory pressure, older messages or topics are evicted without cutting the bytes of retained messages. Use **Start export** and **Stop export** in Payload inspector to save incoming messages from the broker connection as a JSON array. Export records preserve the complete payload bytes as Base64.
 
-The Node server binds to loopback by default. Use one server process per database. Set `UNIMQ_BROKER_ENDPOINTS` in `.env.local` to a comma-separated list of `host:port` entries for brokers beyond the literal loopback addresses. Restart the web app after changing the list. Enabling **TLS encryption** encrypts either transport and opens **Advanced certificates** for a private server CA or client credentials. Certificate verification checks the server's identity whenever TLS is on. Plaintext requires explicit confirmation because the broker credentials and messages travel without TLS.
+The Node server binds to loopback by default. Use one server process per database. UniMQ connects to the host and port saved in each broker profile, and changes take effect on the next connection. Enabling **TLS encryption** encrypts either transport and opens **Advanced certificates** for a private server CA or client credentials. Certificate verification checks the server's identity whenever TLS is on. Plaintext requires explicit confirmation because the broker credentials and messages travel without TLS.
 
 ## Local SQLite and API
 
@@ -54,6 +54,17 @@ For an external MQTT 5 broker, set `UNIMQ_TEST_BROKER_PROTOCOL=5.0`. Set `UNIMQ_
 
 Run `cargo test --locked --manifest-path native-core/Cargo.toml` to exercise native SQLCipher initialization and rejected-key recovery. The native core has a macOS Keychain adapter. The automated test injects a fixture key provider and runs without touching the user's Keychain.
 
-The initial Tauri renderer reports the status of the protected macOS store. Build its static assets with `npm run build:desktop-renderer`, then build the native executable with `cargo build --locked --manifest-path src-tauri/Cargo.toml`. The desktop workbench and its MQTT commands still need to be ported to native interfaces.
+## Build the desktop app
+
+Install Rust, Cargo, and the system dependencies for your platform. Run these commands from `unimq-app/`. [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/)
+
+```bash
+npm ci
+npm run build:desktop
+```
+
+The Tauri v2 CLI builds the static renderer and compiles the native executable with the Cargo lockfile. The current configuration produces the executable under `src-tauri/target/release/`. The desktop app currently shows protected storage readiness on macOS. The native MQTT workbench remains pending.
+
+To build for all supported desktop operating systems, run **UniMQ qualification** in GitHub Actions. Its macOS (Intel and Apple Silicon), Windows, and Linux jobs use the same desktop build command and attach each executable as an artifact. [Workflow](../.github/workflows/unimq-qualification.yml)
 
 Use `npm run start` to run the production build locally. The Hono CLI can inspect or exercise the API without starting Next.js. Pass `--external better-sqlite3` so the checker can load the native SQLite binding.

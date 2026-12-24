@@ -1698,10 +1698,6 @@ kbd {
   justify-self: start;
 }
 
-body:has([data-settings-sheet] [data-slot="sheet-footer"]) [data-sonner-toaster] {
-  bottom: 4.5rem;
-}
-
 .workspace-list li {
   display: flex;
   flex-wrap: wrap;

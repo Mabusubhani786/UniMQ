@@ -86,7 +86,10 @@ function MessagePayload({
 }) {
   const { payload, truncated } = message
   const preview = payload.text ?? payload.hex
-  const [mode, setMode] = useState<PayloadMode>("raw")
+  const hasPayload = Boolean(preview)
+  const canCompare = hasPayload && Boolean(previous) && !truncated
+  const [selectedMode, setMode] = useState<PayloadMode>("raw")
+  const mode = canCompare ? selectedMode : "raw"
   const rawLabel = payload.json ? "Show raw JSON" : "Show raw payload"
   const formatted = useMemo(
     () => (payload.json ? formatJsonPayload(payload.json) : preview),
@@ -105,16 +108,14 @@ function MessagePayload({
   const differenceStatus =
     mode !== "difference"
       ? undefined
-      : !previous || truncated
-        ? "A complete current and previous message are required to compare changes."
-        : !difference
-          ? "This payload has too many changes to compare here."
-          : difference.some(({ added, removed }) => added || removed)
-            ? undefined
-            : "No changes from the previous message."
+      : !difference
+        ? "This payload has too many changes to compare here."
+        : difference.some(({ added, removed }) => added || removed)
+          ? undefined
+          : "No changes from the previous message."
   const [search, setSearch] = useState("")
   const viewport = useRef<HTMLDivElement>(null)
-  const query = search.trim().toLowerCase()
+  const query = hasPayload ? search.trim().toLowerCase() : ""
   const lines = useMemo(
     () =>
       (difference
@@ -167,7 +168,13 @@ function MessagePayload({
           >
             <Tooltip>
               <TooltipTrigger
-                render={<ToggleGroupItem value="raw" aria-label={rawLabel} />}
+                render={
+                  <ToggleGroupItem
+                    value="raw"
+                    aria-label={rawLabel}
+                    disabled={!hasPayload}
+                  />
+                }
               >
                 <CodeXml aria-hidden="true" />
               </TooltipTrigger>
@@ -179,6 +186,7 @@ function MessagePayload({
                   <ToggleGroupItem
                     value="difference"
                     aria-label="Compare with the previous message"
+                    disabled={!canCompare}
                   />
                 }
               >
@@ -210,6 +218,7 @@ function MessagePayload({
                 expandedOffset={32}
                 value={search}
                 onValueChange={setSearch}
+                disabled={!hasPayload}
                 classNames={{ trigger: "px-2" }}
               />
               <CodeBlockCopyButton
@@ -217,6 +226,7 @@ function MessagePayload({
                 size="icon-sm"
                 aria-label="Copy payload"
                 title="Copy payload"
+                disabled={!hasPayload}
               />
             </CodeBlockActions>
           </CodeBlockHeader>
@@ -575,7 +585,7 @@ export function WorkspaceLive({
               </div>
               <LiveExport
                 root={root}
-                connected={data.connected}
+                canStart={data.connected && Boolean(live?.size)}
                 connectionName={profile.name}
                 topic={
                   selected?.topic ??

@@ -292,7 +292,7 @@ test(
           })
           const input = {
             workspaceId: settings.id,
-            profile: { ...profile, name: "Scoped broker" },
+            profile: { ...profile, name: "Scoped broker", host: "localhost" },
             credentials: { allowPlaintext: true },
           }
           const rejected = await json(

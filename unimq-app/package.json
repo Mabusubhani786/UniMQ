@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1",
     "build": "next build",
-    "build:desktop-renderer": "next build desktop-renderer",
+    "build:desktop": "tauri build -- --locked",
     "start": "next start --hostname 127.0.0.1",
     "lint": "eslint",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
@@ -55,6 +55,7 @@
   "devDependencies": {
     "@hono/cli": "^1.0.1",
     "@tailwindcss/postcss": "^4",
+    "@tauri-apps/cli": "2.13.1",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^20",
     "@types/react": "^19",

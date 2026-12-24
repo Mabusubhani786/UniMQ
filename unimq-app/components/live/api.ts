@@ -24,11 +24,11 @@ export function errorText(error: unknown) {
 }
 
 export function actionSuccess(title: string, description?: string) {
-  toast.success(title, { description })
+  toast.success(description ? `${title}. ${description}` : title)
 }
 
 export function actionFailure(title: string, error: unknown) {
   const description = typeof error === "string" ? error : errorText(error)
-  toast.error(title, { description })
+  toast.error(`${title}. ${description}`)
   return description
 }

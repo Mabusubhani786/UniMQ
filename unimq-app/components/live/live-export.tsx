@@ -15,12 +15,12 @@ type SaveWindow = Window & {
 
 export function LiveExport({
   root,
-  connected,
+  canStart,
   connectionName,
   topic,
 }: {
   root: string
-  connected: boolean
+  canStart: boolean
   connectionName: string
   topic?: string
 }) {
@@ -33,7 +33,7 @@ export function LiveExport({
   useEffect(() => () => capture.current?.controller.abort(), [])
 
   async function start() {
-    if (capture.current) return
+    if (!canStart || capture.current) return
     const id = crypto.randomUUID()
     const controller = new AbortController()
     capture.current = { id, controller }
@@ -134,7 +134,7 @@ export function LiveExport({
           variant="outline"
           size="sm"
           onClick={start}
-          disabled={!connected || state === "starting"}
+          disabled={!canStart || state === "starting"}
           aria-busy={state === "starting" || undefined}
         >
           {state === "starting" ? (
