@@ -123,6 +123,23 @@ export function workspace(workspaceId: string) {
   }, true)
 }
 
+export function deleteWorkspace(workspaceId: string) {
+  withDatabase((db) =>
+    db
+      .transaction(() => {
+        const { changes } = db
+          .prepare("DELETE FROM workspaces WHERE workspace_id=?")
+          .run(workspaceId)
+        if (!changes) throw new ApiError(404, "Workspace not found")
+
+        db.prepare(
+          "DELETE FROM app_settings WHERE setting_key='active_workspace' AND value_json=?"
+        ).run(JSON.stringify(workspaceId))
+      })
+      .immediate()
+  )
+}
+
 export function activeWorkspace() {
   return (
     withDatabase(

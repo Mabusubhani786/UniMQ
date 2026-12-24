@@ -8,9 +8,10 @@ Use Node.js 24 or newer. From this directory, run:
 
 ```bash
 npm ci
-npm run db:init
 npm run dev
 ```
+
+`npm run dev` and `npm run start` initialize or verify the local database before listening on loopback. To run a production web build locally, use `npm run build` followed by `npm run start`.
 
 Open **Connections**, create a workspace, then choose **New connection**. Select **MQTT** or **WS** and enter the broker host, port and credentials. Choose **Save & Connect** or save the settings and connect later. [Open Connections](http://127.0.0.1:3000/connections)
 
@@ -19,6 +20,12 @@ Open a saved broker from **Connections** to go straight to Workbench. UniMQ uses
 Incoming messages highlight their topic and ancestor rows. Select a topic to browse or filter up to 50 recent in-memory messages. Payload inspector shows the full received payload, formatted when it is valid JSON, and offers a copy icon next to the exact topic path. **Infer JSON schema** opens a searchable sheet. The selected message sheet has independently scrolling JSON and tree panes, a shared filter, and **Copy payload** and **Export payload** in the footer. Under memory pressure, older messages or topics are evicted without cutting the bytes of retained messages. Use **Start export** and **Stop export** in Payload inspector to save incoming messages from the broker connection as a JSON array. Export records preserve the complete payload bytes as Base64.
 
 The Node server binds to loopback by default. Use one server process per database. UniMQ connects to the host and port saved in each broker profile, and changes take effect on the next connection. Enabling **TLS encryption** encrypts either transport and opens **Advanced certificates** for a private server CA or client credentials. Certificate verification checks the server's identity whenever TLS is on. Plaintext requires explicit confirmation because the broker credentials and messages travel without TLS.
+
+### Web hosting
+
+The current workbench requires a local Node process that owns a persistent SQLite file, the OS credential store, and live MQTT connections. Its API accepts loopback requests. Vercel Functions use instance-local temporary storage and have execution time limits, including for streaming responses. [Vercel file system support](https://vercel.com/docs/functions/runtimes#file-system-support) · [Vercel function duration](https://vercel.com/docs/functions/limitations#max-duration)
+
+The planned hosted web version is a separate static HTTPS companion that connects directly to approved WSS broker origins from the browser. Its implementation is pending. [Deployment model](../PRD_UniMQ/TECH_STACK.md#1-deployment-model)
 
 ## Local SQLite and API
 
@@ -52,19 +59,19 @@ Run `npm run api:e2e` to exercise a disposable loopback MQTT 3.1.1 broker. Set `
 
 For an external MQTT 5 broker, set `UNIMQ_TEST_BROKER_PROTOCOL=5.0`. Set `UNIMQ_TEST_CA_FILE` for TLS and both `UNIMQ_TEST_CLIENT_CERT_FILE` and `UNIMQ_TEST_CLIENT_KEY_FILE` for a broker requiring mutual TLS. Use a disposable local listener and certificates.
 
-Run `cargo test --locked --manifest-path native-core/Cargo.toml` to exercise native SQLCipher initialization and rejected-key recovery. The native core has a macOS Keychain adapter. The automated test injects a fixture key provider and runs without touching the user's Keychain.
+Run `cargo test --locked --manifest-path native-core/Cargo.toml` to exercise native SQLCipher initialization and rejected-key recovery. The automated test injects a fixture key provider and runs independently of the system credential store.
 
 ## Build the desktop app
 
-Install Rust, Cargo, and the system dependencies for your platform. Run these commands from `unimq-app/`. [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/)
+Install Rust, Cargo, and the Tauri system dependencies for your platform. The bundled OpenSSL build also requires Perl. Run these commands from `unimq-app/`. [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/) · [Vendored OpenSSL prerequisites](https://docs.rs/openssl/latest/openssl/#vendored)
 
 ```bash
 npm ci
 npm run build:desktop
 ```
 
-The Tauri v2 CLI builds the static renderer and compiles the native executable with the Cargo lockfile. The current configuration produces the executable under `src-tauri/target/release/`. The desktop app currently shows protected storage readiness on macOS. The native MQTT workbench remains pending.
+The Tauri v2 CLI builds the static renderer and compiles the native executable with the Cargo lockfile. The current configuration produces the executable under `src-tauri/target/release/`. On first launch, UniMQ initializes an encrypted database from the embedded schema in the current user's app data directory. It stores the key in macOS Keychain, Windows Credential Manager, or a running Secret Service on Linux. The desktop app reports storage readiness. The native MQTT workbench remains pending.
 
 To build for all supported desktop operating systems, run **UniMQ qualification** in GitHub Actions. Its macOS (Intel and Apple Silicon), Windows, and Linux jobs use the same desktop build command and attach each executable as an artifact. [Workflow](../.github/workflows/unimq-qualification.yml)
 
-Use `npm run start` to run the production build locally. The Hono CLI can inspect or exercise the API without starting Next.js. Pass `--external better-sqlite3` so the checker can load the native SQLite binding.
+The Hono CLI can inspect or exercise the local API without starting Next.js. Pass `--external better-sqlite3` so the checker can load the native SQLite binding.

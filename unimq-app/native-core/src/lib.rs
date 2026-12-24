@@ -1,15 +1,17 @@
-//! Native protected storage for the macOS workbench core.
-
-#![cfg(unix)]
+//! Native protected storage for the desktop workbench.
 
 use std::{
     fmt::Write as _,
     fs::{self, DirBuilder, File, OpenOptions},
     io::ErrorKind,
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
     path::Path,
     time::Duration,
 };
+
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+#[cfg(windows)]
+use std::os::windows::fs::MetadataExt;
 
 use rusqlite::{Connection, OpenFlags};
 use zeroize::Zeroizing;
@@ -17,6 +19,7 @@ use zeroize::Zeroizing;
 const APPLICATION_ID: i64 = 0x554e4d51;
 const SCHEMA_VERSION: i64 = 1;
 const MIGRATION: &str = include_str!("../../app/database/UniMQ_Schema_v1.0.sql");
+const KEY_SERVICE: &str = "dev.unimq.desktop.database";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum StoreError {
@@ -38,9 +41,8 @@ pub struct ProtectedStore {
 }
 
 impl ProtectedStore {
-    #[cfg(target_os = "macos")]
     pub fn open(directory: &Path) -> Result<Self, StoreError> {
-        Self::open_with_key(directory, macos_key)
+        Self::open_with_key(directory, platform_key)
     }
 
     pub fn schema_version(&self) -> Result<i64, StoreError> {
@@ -53,24 +55,23 @@ impl ProtectedStore {
         directory: &Path,
         load: impl FnOnce(&Path, bool) -> Result<Zeroizing<Vec<u8>>, StoreError>,
     ) -> Result<Self, StoreError> {
-        match DirBuilder::new().mode(0o700).create(directory) {
-            Ok(()) => {}
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
-            Err(_) => return Err(StoreError::Io),
-        }
+        let mut builder = DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        builder.mode(0o700);
+        builder.create(directory).map_err(|_| StoreError::Io)?;
         let metadata = fs::symlink_metadata(directory).map_err(|_| StoreError::Io)?;
-        if !metadata.is_dir() || metadata.permissions().mode() & 0o077 != 0 {
+        if !metadata.is_dir() || !is_private(&metadata) {
             return Err(StoreError::UnsafeLocation);
         }
         let directory = directory.canonicalize().map_err(|_| StoreError::Io)?;
         let lock = directory.join("owner.lock");
         private_file_exists(&lock)?;
-        let owner = OpenOptions::new()
+        let owner = private_open_options()
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
-            .mode(0o600)
             .open(lock)
             .map_err(|_| StoreError::Io)?;
         owner.try_lock().map_err(|_| StoreError::AlreadyOpen)?;
@@ -82,10 +83,9 @@ impl ProtectedStore {
             return Err(StoreError::InvalidKey);
         }
         if !exists {
-            OpenOptions::new()
+            private_open_options()
                 .write(true)
                 .create_new(true)
-                .mode(0o600)
                 .open(&path)
                 .map_err(|_| StoreError::Io)?;
         }
@@ -138,31 +138,77 @@ impl ProtectedStore {
 
 fn private_file_exists(path: &Path) -> Result<bool, StoreError> {
     match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.is_file() && metadata.permissions().mode() & 0o077 == 0 => Ok(true),
+        Ok(metadata) if metadata.is_file() && is_private(&metadata) => Ok(true),
         Ok(_) => Err(StoreError::UnsafeLocation),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
         Err(_) => Err(StoreError::Io),
     }
 }
 
+fn private_open_options() -> OpenOptions {
+    let options = OpenOptions::new();
+    #[cfg(unix)]
+    let options = {
+        let mut options = options;
+        options.mode(0o600);
+        options
+    };
+    // On Windows, new files inherit the per-user LocalAppData permissions.
+    options
+}
+
+#[cfg(unix)]
+fn is_private(metadata: &fs::Metadata) -> bool {
+    metadata.permissions().mode() & 0o077 == 0
+}
+
+#[cfg(windows)]
+fn is_private(metadata: &fs::Metadata) -> bool {
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+    metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0
+}
+
+fn generate_key() -> Result<Zeroizing<Vec<u8>>, StoreError> {
+    let mut key = Zeroizing::new(vec![0; 32]);
+    getrandom::fill(&mut key).map_err(|_| StoreError::VaultUnavailable)?;
+    Ok(key)
+}
+
 #[cfg(target_os = "macos")]
-fn macos_key(directory: &Path, exists: bool) -> Result<Zeroizing<Vec<u8>>, StoreError> {
+fn platform_key(directory: &Path, exists: bool) -> Result<Zeroizing<Vec<u8>>, StoreError> {
     use security_framework::os::macos::keychain::SecKeychain;
     use security_framework::passwords::{PasswordOptions, generic_password};
     use security_framework_sys::base::errSecItemNotFound;
 
     let account = directory.to_str().ok_or(StoreError::UnsafeLocation)?;
-    let service = "dev.unimq.desktop.database";
-    match generic_password(PasswordOptions::new_generic_password(service, account)) {
+    match generic_password(PasswordOptions::new_generic_password(KEY_SERVICE, account)) {
         Ok(key) => Ok(Zeroizing::new(key)),
         Err(error) if error.code() == errSecItemNotFound => {
             if exists {
                 return Err(StoreError::KeyMissing);
             }
-            let mut key = Zeroizing::new(vec![0; 32]);
-            getrandom::fill(&mut key).map_err(|_| StoreError::VaultUnavailable)?;
+            let key = generate_key()?;
             SecKeychain::default()
-                .and_then(|keychain| keychain.add_generic_password(service, account, &key))
+                .and_then(|keychain| keychain.add_generic_password(KEY_SERVICE, account, &key))
+                .map_err(|_| StoreError::VaultUnavailable)?;
+            Ok(key)
+        }
+        Err(_) => Err(StoreError::VaultUnavailable),
+    }
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn platform_key(directory: &Path, exists: bool) -> Result<Zeroizing<Vec<u8>>, StoreError> {
+    let account = directory.to_str().ok_or(StoreError::UnsafeLocation)?;
+    let entry =
+        keyring::Entry::new(KEY_SERVICE, account).map_err(|_| StoreError::VaultUnavailable)?;
+    match entry.get_secret() {
+        Ok(key) => Ok(Zeroizing::new(key)),
+        Err(keyring::Error::NoEntry) if exists => Err(StoreError::KeyMissing),
+        Err(keyring::Error::NoEntry) => {
+            let key = generate_key()?;
+            entry
+                .set_secret(&key)
                 .map_err(|_| StoreError::VaultUnavailable)?;
             Ok(key)
         }
@@ -177,8 +223,17 @@ mod tests {
     #[test]
     fn protected_store_initializes_reopens_and_preserves_data_on_rejected_keys() {
         let tmp = tempfile::tempdir().unwrap();
-        let directory = tmp.path().join("store");
+        let directory = tmp.path().join("app-data").join("store");
         let key = |_: &Path, _: bool| Ok(Zeroizing::new(vec![42; 32]));
+        assert_eq!(
+            ProtectedStore::open_with_key(&directory, |_, exists| {
+                assert!(!exists);
+                Err(StoreError::VaultUnavailable)
+            })
+            .err(),
+            Some(StoreError::VaultUnavailable)
+        );
+        assert!(!directory.join("unimq.sqlite").exists());
         let store = ProtectedStore::open_with_key(&directory, key).unwrap();
         assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
         store.db.execute("INSERT INTO app_settings VALUES ('test',?1,1,0)", ["\"qualification-canary\""]).unwrap();

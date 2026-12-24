@@ -8,9 +8,9 @@
     "frontendDist": "../desktop-renderer/out"
   },
   "app": {
-    "withGlobalTauri": true,
     "windows": [{ "label": "main", "title": "UniMQ", "width": 1200, "height": 800 }],
     "security": {
+      "capabilities": ["storage-readiness"],
       "csp": "default-src 'self'; script-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'"
     }
   },

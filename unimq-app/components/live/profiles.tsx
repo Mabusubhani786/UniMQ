@@ -1,10 +1,12 @@
 "use client"
 
 import {
+  Cable,
   Copy,
   Lock,
   Pencil,
   Plus,
+  SearchX,
   Server,
   ShieldCheck,
   Trash2,
@@ -28,6 +30,12 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
+import {
+  Empty as EmptyState,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
 import { brokerTransports } from "@/lib/broker-endpoint"
 import { Label } from "@/components/ui/label"
 import {
@@ -39,6 +47,7 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { Input } from "@/components/ui/input"
+import { GooeyInput } from "@/components/ui/gooey-input"
 import { PasswordInput } from "@/components/ui/password-input"
 import {
   Field,
@@ -76,7 +85,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react"
-import { GlassDialog } from "@/components/workbench/ui"
+import { Empty, GlassDialog } from "@/components/workbench/ui"
 import { WorkspaceCombobox } from "@/components/workbench/workspace-combobox"
 import { actionFailure, actionSuccess, api } from "./api"
 import type { Profile } from "./types"
@@ -641,6 +650,67 @@ export function NewProfile({
   )
 }
 
+export function WorkspaceConnections({
+  workspace,
+  profiles,
+}: {
+  workspace: { id: string; name: string }
+  profiles: Profile[]
+}) {
+  const [search, setSearch] = useState("")
+  const query = search.trim().toLowerCase()
+  const matches = profiles.filter(({ name, host, port }) =>
+    [name, `${host}:${port}`].some((value) =>
+      value.toLowerCase().includes(query)
+    )
+  )
+
+  return (
+    <>
+      <div className="workspace-profile-toolbar">
+        <h2>Connections</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <GooeyInput
+            placeholder="Search connections"
+            collapsedWidth={160}
+            value={search}
+            onValueChange={setSearch}
+            disabled={!profiles.length}
+          />
+          <NewProfile
+            workspaceId={workspace.id}
+            workspaceName={workspace.name}
+          />
+        </div>
+      </div>
+      {matches.length ? (
+        <div className="grid grid-cols-[repeat(auto-fill,min(100%,22rem))] gap-3">
+          {matches.map((profile) => (
+            <ProfileCard
+              key={profile.id}
+              profile={profile}
+              workspaceId={workspace.id}
+            />
+          ))}
+        </div>
+      ) : profiles.length ? (
+        <EmptyState className="empty-state" role="status">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <SearchX aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>No matching connections</EmptyTitle>
+          </EmptyHeader>
+        </EmptyState>
+      ) : (
+        <Empty title="No saved connections" icon={Cable}>
+          Add a broker to this workspace.
+        </Empty>
+      )}
+    </>
+  )
+}
+
 export function WorkspaceControls({
   active,
   records,
@@ -679,11 +749,38 @@ export function WorkspaceControls({
         router.refresh()
         return ""
       } catch (error) {
-        return actionFailure("Couldn’t open workspace", error)
+        return actionFailure(
+          fields.has("workspace")
+            ? "Couldn’t open workspace"
+            : "Couldn’t create workspace",
+          error
+        )
       }
     },
     ""
   )
+  const form = (
+    <form className="form-stack w-full text-left" action={change}>
+      <Field>
+        <FieldLabel htmlFor="workspace-name">Workspace name</FieldLabel>
+        <Input id="workspace-name" name="name" required maxLength={256} />
+      </Field>
+      {existing.length > 0 && (
+        <Label className="checkbox-field">
+          <Checkbox name="includeProfiles" />
+          Include existing unassigned connections
+        </Label>
+      )}
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <SubmitButton disabled={pending}>Create workspace</SubmitButton>
+    </form>
+  )
+  if (records.length === 0) return form
+
   return (
     <div className="workspace-connection-controls">
       {(records.length > 1 || (!active && records.length > 0)) && (
@@ -705,24 +802,7 @@ export function WorkspaceControls({
         description="Group your saved broker connections."
         trigger={<Button disabled={pending}>New workspace</Button>}
       >
-        <form className="form-stack" action={change}>
-          <Field>
-            <FieldLabel htmlFor="workspace-name">Workspace name</FieldLabel>
-            <Input id="workspace-name" name="name" required maxLength={256} />
-          </Field>
-          {existing.length > 0 && (
-            <Label className="checkbox-field">
-              <Checkbox name="includeProfiles" />
-              Include existing unassigned connections
-            </Label>
-          )}
-          {error && (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
-          <SubmitButton disabled={pending}>Create workspace</SubmitButton>
-        </form>
+        {form}
       </GlassDialog>
       {error && <p role="status">{error}</p>}
     </div>

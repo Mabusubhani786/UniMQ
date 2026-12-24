@@ -38,8 +38,7 @@ jobs:
       - run: npm run lint
       - run: npm run build
       - run: rustup toolchain install 1.100.1 --profile minimal
-      - if: runner.os == 'macOS'
-        run: cargo +1.100.1 test --locked --manifest-path native-core/Cargo.toml
+      - run: cargo +1.100.1 test --locked --manifest-path native-core/Cargo.toml
       - run: npm run build:desktop
         env:
           RUSTUP_TOOLCHAIN: 1.100.1

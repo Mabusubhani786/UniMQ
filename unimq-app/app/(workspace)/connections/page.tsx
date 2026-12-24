@@ -1,11 +1,10 @@
-import { Cable, FolderOpen } from "lucide-react"
+import { FolderOpen } from "lucide-react"
 import { connection } from "next/server"
 import {
-  NewProfile,
-  ProfileCard,
+  WorkspaceConnections,
   WorkspaceControls,
 } from "@/components/live/profiles"
-import { Empty, ScreenHeader } from "@/components/workbench/ui"
+import { ScreenHeader } from "@/components/workbench/ui"
 import {
   Empty as EmptyState,
   EmptyContent,
@@ -27,6 +26,7 @@ export const metadata = { title: "Workspace connections | UniMQ" }
 export default async function Page() {
   await connection()
   const active = activeWorkspace()
+  const records = workspaces()
   const current = active ? workspace(active.id) : undefined
   const available = listProfiles()
   const assigned = withDatabase(
@@ -45,11 +45,11 @@ export default async function Page() {
       ...profile,
       connection: connectionStatus(profile.id),
     }))
-  const addConnection = active && (
-    <NewProfile
-      key={active.id}
-      workspaceId={active.id}
-      workspaceName={active.name}
+  const workspaceControls = (
+    <WorkspaceControls
+      active={active?.id}
+      records={records}
+      existing={availableToAdd}
     />
   )
   return (
@@ -58,43 +58,33 @@ export default async function Page() {
         title={active?.name ?? "Workspaces"}
         subtitle={current ? "Saved broker connections" : undefined}
       >
-        <WorkspaceControls
-          active={active?.id}
-          records={workspaces()}
-          existing={availableToAdd}
-        />
+        {active && workspaceControls}
       </ScreenHeader>
       {!active || !current ? (
-        <Empty title="Open a workspace" icon={FolderOpen}>
-          Create a workspace to save broker connections.
-        </Empty>
-      ) : profiles.length ? (
-        <>
-          <div className="actions workspace-profile-toolbar">
-            <h2>Connections</h2>
-            {addConnection}
-          </div>
-          <div className="grid grid-cols-[repeat(auto-fill,min(100%,22rem))] gap-3">
-            {profiles.map((profile) => (
-              <ProfileCard
-                key={profile.id}
-                profile={profile}
-                workspaceId={active.id}
-              />
-            ))}
-          </div>
-        </>
-      ) : (
         <EmptyState className="empty-state">
           <EmptyHeader>
             <EmptyMedia variant="icon">
-              <Cable aria-hidden="true" />
+              <FolderOpen aria-hidden="true" />
             </EmptyMedia>
-            <EmptyTitle>No saved connections</EmptyTitle>
-            <EmptyDescription>Add a broker to this workspace.</EmptyDescription>
+            <EmptyTitle>
+              {records.length === 0
+                ? "Create your first workspace"
+                : "Open a workspace"}
+            </EmptyTitle>
+            <EmptyDescription>
+              {records.length === 0
+                ? "Name your workspace to start saving broker connections."
+                : "Select a saved workspace to see its broker connections."}
+            </EmptyDescription>
           </EmptyHeader>
-          <EmptyContent>{addConnection}</EmptyContent>
+          <EmptyContent>{workspaceControls}</EmptyContent>
         </EmptyState>
+      ) : (
+        <WorkspaceConnections
+          key={active.id}
+          workspace={active}
+          profiles={profiles}
+        />
       )}
     </section>
   )

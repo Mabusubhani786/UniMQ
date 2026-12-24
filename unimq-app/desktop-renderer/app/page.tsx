@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { invoke, isTauri } from "@tauri-apps/api/core"
 import { Button } from "@/components/ui/button"
 import { ContentSkeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
@@ -14,20 +15,13 @@ type Readiness = {
 }
 
 async function readStorage(): Promise<Readiness> {
-  const tauri = (
-    window as Window & {
-      __TAURI__?: {
-        core: { invoke: (command: "storage_readiness") => Promise<Readiness> }
-      }
-    }
-  ).__TAURI__
-  if (!tauri)
+  if (!isTauri())
     return {
       state: "unavailable",
       reason: "Open this renderer in the UniMQ desktop app.",
     }
   try {
-    return await tauri.core.invoke("storage_readiness")
+    return await invoke<Readiness>("storage_readiness")
   } catch {
     return {
       state: "error",

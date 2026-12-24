@@ -251,6 +251,15 @@ test("local profile operations persist revisions and reject cross-origin writes"
   )
   assert.equal((await request(path + "/retention")).status, 404)
 
+  const workspacePath = `/workspaces/${workspaceId}`
+  assert.equal((await request(workspacePath, "DELETE")).status, 204)
+  assert.deepEqual(await (await request("/workspaces")).json(), {
+    records: [],
+    active: null,
+  })
+  assert.equal((await request(workspacePath, "DELETE")).status, 404)
+  assert.equal((await request(path)).status, 200)
+
   assert.equal((await request(path, "DELETE")).status, 204)
   assert.equal((await request(path)).status, 404)
 })

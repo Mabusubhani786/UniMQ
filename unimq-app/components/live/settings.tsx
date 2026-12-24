@@ -1,6 +1,5 @@
 "use client"
 
-import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert"
 import {
   Card,
   CardContent,
@@ -19,11 +18,22 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
+import { SubmitButton } from "@/components/ui/submit-button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { SheetFooter } from "@/components/ui/sheet"
 import { Spinner } from "@/components/ui/spinner"
 import { SettingsCombobox } from "./settings-combobox"
-import { Database, FolderOpen } from "lucide-react"
+import { FolderOpen } from "lucide-react"
 import { Empty } from "@/components/workbench/ui"
 import { useTheme } from "next-themes"
 import { useActionState, useId, useState, useTransition } from "react"
@@ -196,82 +206,22 @@ export function WorkspaceSettings({
     },
     ""
   )
-  const [transferStatus, transfer, transferring] = useActionState(
-    async (_: string, fields: FormData) => {
-      try {
-        const file = fields.get("bundle")
-        if (!(file instanceof File) || file.size === 0 || file.size > 64 * 1024)
-          return "Choose a workspace JSON file under 64 KiB."
-        const bundle: unknown = JSON.parse(await file.text())
-        if (
-          !bundle ||
-          typeof bundle !== "object" ||
-          !("version" in bundle) ||
-          bundle.version !== 1 ||
-          !("workspace" in bundle)
-        )
-          return "Choose a UniMQ workspace configuration (version 1)."
-        await api("/workspaces", {
-          method: "POST",
-          body: JSON.stringify(bundle.workspace),
-        })
-        router.refresh()
-        actionSuccess("Workspace imported")
-        return ""
-      } catch (error) {
-        return actionFailure("Couldn’t import workspace", error)
-      }
-    },
-    ""
-  )
-  const storage = (
-    <Card>
-      <CardHeader>
-        <CardTitle>Local storage &amp; persistence</CardTitle>
-        <CardDescription>
-          Workspace configuration on this machine.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <Alert>
-          <Database />
-          <AlertTitle>Local SQLite storage</AlertTitle>
-          <AlertDescription>
-            UniMQ stores profiles and workspaces locally. Connection passwords
-            are supplied when connecting.
-          </AlertDescription>
-        </Alert>
-      </CardContent>
-    </Card>
-  )
-  const configuration = (
-    <Card>
-      <CardHeader>
-        <CardTitle>Workspace configuration bundle</CardTitle>
-        <CardDescription>
-          Transfers workspace names and broker profile references. The
-          destination needs the corresponding profiles. Credentials and payloads
-          are excluded.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="settings-content">
-        <form id={`${id}-transfer`} action={transfer} className="form-stack">
-          <FieldGroup>
-            <Label>
-              Import workspace
-              <Input
-                type="file"
-                name="bundle"
-                accept="application/json,.json"
-                required
-              />
-            </Label>
-          </FieldGroup>
-        </form>
-        {transferStatus && <p role="status">{transferStatus}</p>}
-      </CardContent>
-    </Card>
-  )
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleteStatus, removeWorkspace, deleting] = useActionState(async () => {
+    if (!selectedWorkspace) return ""
+    try {
+      await api(`/workspaces/${encodeURIComponent(selectedWorkspace.id)}`, {
+        method: "DELETE",
+      })
+      actionSuccess("Workspace deleted", selectedWorkspace.name)
+      setSelectedWorkspaceId(null)
+      setDeleteOpen(false)
+      router.refresh()
+      return ""
+    } catch (error) {
+      return actionFailure("Couldn’t delete workspace", error)
+    }
+  }, "")
   return (
     <Tabs
       value={tab}
@@ -285,14 +235,12 @@ export function WorkspaceSettings({
         <div className="grid gap-3 p-4">
           <TabsList
             variant="line"
-            className="grid w-full grid-cols-3 gap-y-2 group-data-horizontal/tabs:h-auto sm:grid-cols-5 [&>[data-slot=tabs-trigger]]:h-8"
+            className="grid w-full grid-cols-3 gap-y-2 group-data-horizontal/tabs:h-auto [&>[data-slot=tabs-trigger]]:h-8"
             aria-label="Settings sections"
           >
             <TabsTrigger value="appearance">Appearance</TabsTrigger>
             <TabsTrigger value="workspaces">Workspaces</TabsTrigger>
             <TabsTrigger value="shortcuts">Shortcuts</TabsTrigger>
-            <TabsTrigger value="storage">Local storage</TabsTrigger>
-            <TabsTrigger value="transfer">Import</TabsTrigger>
           </TabsList>
           <TabsContent value="workspaces">
             <div className="settings-content">
@@ -319,7 +267,7 @@ export function WorkspaceSettings({
                         }))}
                         value={selectedWorkspaceId}
                         onChange={setSelectedWorkspaceId}
-                        disabled={opening}
+                        disabled={opening || deleting}
                       />
                       {selectedWorkspace && (
                         <p className="muted">
@@ -450,11 +398,9 @@ export function WorkspaceSettings({
               {shortcutStatus && <p role="status">{shortcutStatus}</p>}
             </form>
           </TabsContent>
-          <TabsContent value="storage">{storage}</TabsContent>
-          <TabsContent value="transfer">{configuration}</TabsContent>
         </div>
       </ScrollArea>
-      {tab !== "appearance" && tab !== "storage" && (
+      {tab !== "appearance" && (
         <SheetFooter className="shrink-0 border-t px-4 py-3 sm:flex-row sm:justify-end">
           {tab === "workspaces" &&
             (creatingWorkspace ? (
@@ -462,22 +408,60 @@ export function WorkspaceSettings({
                 Save workspace
               </FooterSubmit>
             ) : (
-              <FooterSubmit
-                form={`${id}-open-workspace`}
-                busy={opening}
-                disabled={!selectedWorkspace}
-              >
-                Open workspace
-              </FooterSubmit>
+              <>
+                <Dialog
+                  open={deleteOpen}
+                  onOpenChange={(open) => {
+                    if (!deleting) setDeleteOpen(open)
+                  }}
+                >
+                  <DialogTrigger
+                    render={
+                      <Button
+                        variant="outline"
+                        disabled={!selectedWorkspace || opening || deleting}
+                      />
+                    }
+                  >
+                    Delete workspace
+                  </DialogTrigger>
+                  <DialogContent>
+                    <DialogHeader>
+                      <DialogTitle>Delete workspace?</DialogTitle>
+                      <DialogDescription>
+                        Delete “{selectedWorkspace?.name}”? Its broker profiles
+                        will still be available to add to another workspace.
+                      </DialogDescription>
+                    </DialogHeader>
+                    <form action={removeWorkspace} className="grid gap-3">
+                      {deleteStatus && <p role="alert">{deleteStatus}</p>}
+                      <DialogFooter>
+                        <DialogClose
+                          render={
+                            <Button variant="outline" disabled={deleting} />
+                          }
+                        >
+                          Cancel
+                        </DialogClose>
+                        <SubmitButton variant="destructive" disabled={deleting}>
+                          Delete workspace
+                        </SubmitButton>
+                      </DialogFooter>
+                    </form>
+                  </DialogContent>
+                </Dialog>
+                <FooterSubmit
+                  form={`${id}-open-workspace`}
+                  busy={opening}
+                  disabled={!selectedWorkspace || deleting}
+                >
+                  Open workspace
+                </FooterSubmit>
+              </>
             ))}
           {tab === "shortcuts" && (
             <FooterSubmit form={`${id}-shortcuts`} busy={savingShortcuts}>
               Save shortcuts
-            </FooterSubmit>
-          )}
-          {tab === "transfer" && (
-            <FooterSubmit form={`${id}-transfer`} busy={transferring}>
-              Import config
             </FooterSubmit>
           )}
         </SheetFooter>

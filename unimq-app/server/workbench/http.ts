@@ -51,6 +51,7 @@ import { extractJson, extractJsonPath } from "./json-view.ts"
 import { applyPreset, presetInput, presets, savePreset } from "./presets.ts"
 import {
   activeWorkspace,
+  deleteWorkspace,
   openWorkspace,
   preferenceInput,
   preferences,
@@ -501,6 +502,10 @@ export const workbenchRoutes = routes
   .get("/workspaces/:workspaceId", (c) =>
     c.json(workspace(parameter(c, "workspaceId")))
   )
+  .delete("/workspaces/:workspaceId", (c) => {
+    deleteWorkspace(parameter(c, "workspaceId"))
+    return c.body(null, 204)
+  })
   .post("/workspaces/:workspaceId/open", (c) =>
     c.json(openWorkspace(parameter(c, "workspaceId")))
   )
