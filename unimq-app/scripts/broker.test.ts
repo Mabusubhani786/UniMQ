@@ -503,20 +503,24 @@ test(
             204
           )
           let live = await json(`${path}/live`, 200)
-          for (
-            let attempt = 0;
-            !live.topics.length && attempt < 50;
-            attempt++
-          ) {
+          const normalTopic = (row: { topic: string }) =>
+            row.topic === liveTopic
+          const systemTopic = (row: { topic: string }) =>
+            row.topic.startsWith("$SYS/")
+          for (let attempt = 0; attempt < 50; attempt++) {
+            if (
+              live.topics.some(normalTopic) &&
+              (external || live.topics.some(systemTopic))
+            )
+              break
             await delay(20)
             live = await json(`${path}/live`, 200)
           }
-          assert.deepEqual(live.filters, ["#", liveFilter])
-          assert.equal(live.topics[0]?.topic, liveTopic)
-          const selected = await json(
-            `${path}/live?selected=${live.topics[0].id}`,
-            200
-          )
+          assert.deepEqual(live.filters, ["#", "$SYS/#", liveFilter])
+          if (!external) assert.ok(live.topics.some(systemTopic))
+          const topicId = live.topics.find(normalTopic)?.id
+          assert.ok(topicId)
+          const selected = await json(`${path}/live?selected=${topicId}`, 200)
           assert.equal(selected.selected.payload.text, retained)
           assert.equal(selected.selected.retained, true)
           assert.equal(
@@ -529,13 +533,10 @@ test(
             204
           )
           const beforeBurst = await json(`${path}/live`, 200)
-          assert.deepEqual(beforeBurst.filters, ["#"])
+          assert.deepEqual(beforeBurst.filters, ["#", "$SYS/#"])
           await peer.publishAsync(liveTopic, "updated", { qos: 1 })
           for (let attempt = 0; attempt < 50; attempt++) {
-            live = await json(
-              `${path}/live?selected=${beforeBurst.topics[0].id}`,
-              200
-            )
+            live = await json(`${path}/live?selected=${topicId}`, 200)
             if (live.selected?.payload.text === "updated") break
             await delay(20)
           }

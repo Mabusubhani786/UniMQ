@@ -3,6 +3,7 @@ import type { ClientRequest } from "node:http"
 import { TLSSocket, type ConnectionOptions } from "node:tls"
 import {
   connect,
+  ErrorWithSubackPacket,
   type IClientOptions,
   type IConnackPacket,
   type MqttClient,
@@ -929,7 +930,7 @@ export function workspaceLive(
 
 export async function startWorkspaceLive(profileId: string) {
   if (connections.get(profileId)?.workspaceView?.started) return
-  await changeWorkspaceFilter(profileId, "#", "subscribe")
+  await changeWorkspaceFilters(profileId, ["#", "$SYS/#"], "subscribe")
 }
 
 export function livePayload(profileId: string, id: string) {
@@ -943,14 +944,22 @@ export function livePayload(profileId: string, id: string) {
   return message.preview
 }
 
-export async function changeWorkspaceFilter(
+export function changeWorkspaceFilter(
   profileId: string,
   filter: string,
   action: "subscribe" | "unsubscribe"
 ) {
+  return changeWorkspaceFilters(profileId, [filter], action)
+}
+
+async function changeWorkspaceFilters(
+  profileId: string,
+  requested: string[],
+  action: "subscribe" | "unsubscribe"
+) {
   const connection = readyConnection(profileId)
   if (
-    filter.startsWith("$share/") &&
+    requested.some((filter) => filter.startsWith("$share/")) &&
     connection.client.options.protocolVersion !== 5
   )
     throw new ApiError(400, "Shared subscriptions require MQTT 5.0")
@@ -964,38 +973,58 @@ export async function changeWorkspaceFilter(
   view.started = true
   const { filters } = view
   const subscribing = action === "subscribe"
-  if (filters.has(filter) === subscribing) return
-  if (subscribing && filters.size >= 16)
+  const pending = requested.filter(
+    (filter) => filters.has(filter) !== subscribing
+  )
+  if (!pending.length) return
+  if (subscribing && filters.size + pending.length > 16)
     throw new ApiError(429, "Remove a subscription before adding another")
   connection.busy = true
   try {
-    let accepted: boolean
-    try {
-      if (subscribing) {
-        const grants = await deadline(
-          connection.client.subscribeAsync(filter, { qos: 0 })
+    const rejected: string[] = []
+    for (const filter of pending) {
+      let accepted: boolean
+      try {
+        if (subscribing) {
+          const grants = await deadline(
+            connection.client.subscribeAsync(filter, { qos: 0 })
+          )
+          accepted = !grants.length || grants[0]?.qos === 0
+        } else {
+          const packet = await deadline(
+            connection.client.unsubscribeAsync(filter)
+          )
+          accepted =
+            packet?.cmd === "unsuback" &&
+            (!packet.granted?.length ||
+              packet.granted.every((code) => code < 128))
+        }
+      } catch (error) {
+        if (
+          subscribing &&
+          error instanceof ErrorWithSubackPacket &&
+          error.packet.granted.length === 1 &&
+          typeof error.packet.granted[0] === "number" &&
+          error.packet.granted[0] >= 128
+        ) {
+          rejected.push(filter)
+          continue
+        }
+        await disconnectProfile(profileId)
+        throw new ApiError(
+          502,
+          "The subscription change could not be confirmed. Reconnect the broker to continue."
         )
-        accepted = !grants.length || grants[0]?.qos === 0
-      } else {
-        const packet = await deadline(
-          connection.client.unsubscribeAsync(filter)
-        )
-        accepted =
-          packet?.cmd === "unsuback" &&
-          (!packet.granted?.length ||
-            packet.granted.every((code) => code < 128))
       }
-    } catch {
-      await disconnectProfile(profileId)
+      if (!accepted) rejected.push(filter)
+      else if (subscribing) filters.add(filter)
+      else filters.delete(filter)
+    }
+    if (rejected.length)
       throw new ApiError(
         502,
-        "The subscription change could not be confirmed. Reconnect the broker to continue."
+        `The broker rejected the subscription change for ${rejected.join(", ")}`
       )
-    }
-    if (!accepted)
-      throw new ApiError(502, "The broker rejected the subscription change")
-    if (subscribing) filters.add(filter)
-    else filters.delete(filter)
   } finally {
     connection.busy = false
     notifyWorkbench({ profileId, liveOnly: true })

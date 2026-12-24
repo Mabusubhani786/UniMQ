@@ -256,7 +256,7 @@ export function RecentTopicMessages({
         role="region"
         aria-labelledby="live-messages-title"
       >
-        <CardHeader className="grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-0">
+        <CardHeader className="grid-cols-[auto_minmax(0,1fr)] items-center gap-2">
           <div className="flex items-center gap-1">
             <CardTitle id="live-messages-title" role="heading" aria-level={2}>
               History
@@ -284,9 +284,6 @@ export function RecentTopicMessages({
               onValueChange={setFilter}
             />
           )}
-          <p className="col-span-2 text-xs text-muted-foreground">
-            Latest 20 messages
-          </p>
         </CardHeader>
         <CardContent className="live-workbench-pane-content">
           {!topic ? (

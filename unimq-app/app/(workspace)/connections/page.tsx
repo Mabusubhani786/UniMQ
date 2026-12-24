@@ -135,7 +135,10 @@ export default async function Page() {
                           </Status>
                         </TableCell>
                         <TableCell className="text-right">
-                          <ProfileRowAction profile={profile} />
+                          <ProfileRowAction
+                            profile={profile}
+                            workspaceId={active.id}
+                          />
                         </TableCell>
                       </TableRow>
                     )

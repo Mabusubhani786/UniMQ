@@ -54,41 +54,45 @@ export default function DesktopHome() {
   }, [status.state])
 
   return (
-    <main className="page-content">
-      <ScreenHeader title="Desktop storage">
-        <BrandLogo />
-      </ScreenHeader>
-      <section
-        className="glass-card live-panel form-stack"
-        aria-label="Protected local storage"
-      >
-        <h2>Protected local storage</h2>
-        <div role="status">
-          <Status
-            tone={
-              status.state === "ready"
-                ? "good"
-                : status.state === "opening"
-                  ? "pending"
-                  : "alert"
-            }
-          >
-            {status.state === "ready"
-              ? `Ready · schema ${status.schemaVersion}`
-              : status.state === "opening"
-                ? "Opening store"
-                : "Storage unavailable"}
-          </Status>
-          {status.reason && <p>{status.reason}</p>}
-        </div>
-        <Button
-          variant="outline"
-          type="button"
-          onClick={() => void readStorage().then(setStatus)}
+    <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)]">
+      <div className="border-b border-border bg-card px-4 py-2 [&>.screen-header]:mb-0">
+        <ScreenHeader title="Desktop storage">
+          <BrandLogo />
+        </ScreenHeader>
+      </div>
+      <main className="page-content min-h-0 overflow-auto">
+        <section
+          className="glass-card live-panel form-stack"
+          aria-label="Protected local storage"
         >
-          Check storage
-        </Button>
-      </section>
-    </main>
+          <h2>Protected local storage</h2>
+          <div role="status">
+            <Status
+              tone={
+                status.state === "ready"
+                  ? "good"
+                  : status.state === "opening"
+                    ? "pending"
+                    : "alert"
+              }
+            >
+              {status.state === "ready"
+                ? `Ready · schema ${status.schemaVersion}`
+                : status.state === "opening"
+                  ? "Opening store"
+                  : "Storage unavailable"}
+            </Status>
+            {status.reason && <p>{status.reason}</p>}
+          </div>
+          <Button
+            variant="outline"
+            type="button"
+            onClick={() => void readStorage().then(setStatus)}
+          >
+            Check storage
+          </Button>
+        </section>
+      </main>
+    </div>
   )
 }

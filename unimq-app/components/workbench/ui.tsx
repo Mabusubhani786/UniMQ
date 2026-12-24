@@ -2,8 +2,18 @@
 
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 import { PreviewCard } from "@base-ui/react/preview-card"
-import { AlertCircle, Check, Circle, Info, Loader, X } from "lucide-react"
+import {
+  AlertCircle,
+  Check,
+  Circle,
+  Info,
+  Loader,
+  Server,
+  X,
+} from "lucide-react"
+import { createContext, useContext } from "react"
 import type { ReactElement, ReactNode } from "react"
+import { createPortal } from "react-dom"
 import {
   Dialog,
   DialogTrigger,
@@ -44,19 +54,46 @@ export function Status({
   )
 }
 
+export const ScreenHeaderTarget = createContext<
+  HTMLDivElement | null | undefined
+>(undefined)
+
+export function BrokerContext({
+  name,
+  host,
+  connected,
+}: {
+  name: string
+  host: string
+  connected: boolean
+}) {
+  return (
+    <span className="broker-context font-normal" data-connected={connected}>
+      <Server size={14} aria-hidden="true" />
+      <strong>{name}</strong>
+      <span className="broker-host mono">{host}</span>
+      <span className="broker-status" role="status">
+        <span className="broker-status-dot" aria-hidden="true" />
+        {connected ? "Connected" : "Disconnected"}
+      </span>
+    </span>
+  )
+}
+
 export function ScreenHeader({
   title,
   children,
   scope,
   subtitle,
 }: {
-  title: string
+  title: ReactNode
   children?: ReactNode
   scope?: string
   subtitle?: string
 }) {
-  return (
-    <header className="screen-header">
+  const target = useContext(ScreenHeaderTarget)
+  const content = (
+    <>
       <div>
         <h1>
           {title}
@@ -65,8 +102,14 @@ export function ScreenHeader({
         {subtitle && <p className="muted">{subtitle}</p>}
       </div>
       {children && <div className="actions">{children}</div>}
-    </header>
+    </>
   )
+  if (target === undefined)
+    return <header className="screen-header">{content}</header>
+
+  return target
+    ? createPortal(<div className="screen-header">{content}</div>, target)
+    : null
 }
 
 export function GlassDialog({
@@ -78,19 +121,21 @@ export function GlassDialog({
   className,
   open,
   onOpenChange,
+  finalFocus,
 }: {
   title: string
   description: string
   children: ReactNode
-  trigger: ReactElement
+  trigger?: ReactElement
   sheet?: boolean
   className?: string
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  finalFocus?: DialogPrimitive.Popup.Props["finalFocus"]
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogTrigger render={trigger} />
+      {trigger && <DialogTrigger render={trigger} />}
       <DialogPortal>
         <DialogPrimitive.Backdrop className="dialog-backdrop" />
         <DialogPrimitive.Viewport
@@ -98,6 +143,7 @@ export function GlassDialog({
         >
           <DialogPrimitive.Popup
             className={cn("glass-overlay dialog-panel", className)}
+            finalFocus={finalFocus}
           >
             <header className="dialog-heading">
               <div>

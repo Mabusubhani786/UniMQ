@@ -1,6 +1,5 @@
 "use client"
 
-import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
   useActionState,
@@ -30,8 +29,9 @@ import {
 } from "@/components/ui/hover-card"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { TruncatedText } from "@/components/ui/truncated-text"
-import { Empty, ScreenHeader, Status } from "@/components/workbench/ui"
+import { BrokerContext, Empty, ScreenHeader } from "@/components/workbench/ui"
 import { brokerTransports } from "@/lib/broker-endpoint"
+import { allowsPlaintext } from "@/lib/plaintext-consent"
 import { formatJsonPayload } from "@/lib/format-json-payload"
 import { initLiveDisplay, updateLiveDisplay } from "@/lib/live-display"
 import type { workspaceLive } from "@/server/workbench/broker"
@@ -97,7 +97,7 @@ function MessagePayload({ message }: { message: MessagePreview }) {
           className="bg-(--payload-surface) text-[color:var(--payload-ink)]"
         >
           <CodeBlockHeader className="justify-end gap-1">
-            <CodeBlockActions className="m-0">
+            <CodeBlockActions className="m-0 max-w-full flex-wrap justify-end">
               <GooeyInput
                 iconOnly
                 placeholder="Search payload"
@@ -198,12 +198,11 @@ export function WorkspaceLive({
   const startingLive = useRef(false)
   const wasConnected = useRef(initial.connected)
   const disconnectRequested = useRef(false)
-  const canOpenDirectly =
+  const canTryDirectly =
     openConnection &&
-    secure &&
     (!profile.username || profile.hasSavedPassword) &&
     profile.connection.state === "disconnected"
-  const [opening, setOpening] = useState(canOpenDirectly)
+  const [opening, setOpening] = useState(canTryDirectly)
   const [openError, setOpenError] = useState("")
   const [connectionError, changeConnection, connecting] = useActionState(
     async (_: string, fields: FormData) => {
@@ -212,9 +211,8 @@ export function WorkspaceLive({
         if (disconnect) {
           disconnectRequested.current = true
           await api(profilePath + "/connection", { method: "DELETE" })
-          setSelection(undefined)
-          setSelectedMessage(undefined)
           actionSuccess("MQTT disconnected", profile.name)
+          router.push("/connections")
         } else {
           const credentials = await connectionCredentials(fields)
           await api(profilePath + "/connect", {
@@ -246,14 +244,20 @@ export function WorkspaceLive({
     const url = new URL(window.location.href)
     url.searchParams.delete("open")
     window.history.replaceState(null, "", url)
-    if (canOpenDirectly)
-      void api(profilePath + "/connect", { method: "POST", body: "{}" })
-        .then(() => actionSuccess("MQTT connected", profile.name))
-        .catch((error) =>
-          setOpenError(actionFailure("MQTT connection failed", error))
-        )
-        .finally(() => setOpening(false))
-  }, [canOpenDirectly, openConnection, profile.name, profilePath])
+    const allowPlaintext = !secure && allowsPlaintext(profile)
+    const attempt =
+      canTryDirectly && (secure || allowPlaintext)
+        ? api(profilePath + "/connect", {
+            method: "POST",
+            body: JSON.stringify({ allowPlaintext }),
+          })
+            .then(() => actionSuccess("MQTT connected", profile.name))
+            .catch((error) =>
+              setOpenError(actionFailure("MQTT connection failed", error))
+            )
+        : Promise.resolve()
+    void attempt.finally(() => setOpening(false))
+  }, [canTryDirectly, openConnection, profile, profilePath, secure])
 
   useEffect(() => {
     if (!latest.canStart || latest.started || startingLive.current) return
@@ -279,9 +283,11 @@ export function WorkspaceLive({
     events.onmessage = ({ data }) => {
       const snapshot = JSON.parse(data) as Snapshot
       if (wasConnected.current && !snapshot.connected) {
-        if (!disconnectRequested.current)
+        if (!disconnectRequested.current) {
           actionFailure("MQTT connection lost", profile.name)
-        disconnectRequested.current = false
+          router.push("/connections")
+          router.refresh()
+        }
       }
       wasConnected.current = snapshot.connected
       updateDisplay({ type: "snapshot", snapshot })
@@ -290,7 +296,7 @@ export function WorkspaceLive({
     events.onerror = () =>
       setReadError("Live updates interrupted. Reconnecting…")
     return () => events.close()
-  }, [profile.name, root, selectedId, selectedMessage, bufferAfter])
+  }, [profile.name, root, selectedId, selectedMessage, bufferAfter, router])
 
   const query = search.trim().toLowerCase()
   const topics = data.topics.filter(({ topic }) =>
@@ -303,7 +309,15 @@ export function WorkspaceLive({
 
   return (
     <section className="page-content live-workbench">
-      <ScreenHeader title={profile.name} subtitle="Live MQTT messages">
+      <ScreenHeader
+        title={
+          <BrokerContext
+            name={profile.name}
+            host={profile.host}
+            connected={latest.connected}
+          />
+        }
+      >
         <div className="flex flex-wrap items-center gap-2">
           <GooeyInput
             inputId="live-topic-search"
@@ -362,35 +376,19 @@ export function WorkspaceLive({
             </HoverCardContent>
           </HoverCard>
         </div>
-        <div className="actions">
-          <Status tone={data.connected ? "good" : "neutral"}>
-            {data.connected
-              ? "Connected"
-              : opening || connecting
-                ? "Connecting"
-                : "Disconnected"}
-          </Status>
-          <Button
-            variant="outline"
-            nativeButton={false}
-            render={<Link href={`/connections/${profile.id}`} />}
-          >
-            Connection settings
-          </Button>
-          {data.connected && (
-            <form action={changeConnection}>
-              <Button
-                type="submit"
-                variant="outline"
-                disabled={connecting}
-                name="operation"
-                value="disconnect"
-              >
-                Disconnect
-              </Button>
-            </form>
-          )}
-        </div>
+        {latest.connected && (
+          <form action={changeConnection}>
+            <Button
+              type="submit"
+              variant="outline"
+              disabled={connecting}
+              name="operation"
+              value="disconnect"
+            >
+              Disconnect
+            </Button>
+          </form>
+        )}
       </ScreenHeader>
       {(readError ||
         startError ||
@@ -413,6 +411,7 @@ export function WorkspaceLive({
                 secure={secure}
                 includePassword={Boolean(profile.username)}
                 hasSavedPassword={profile.hasSavedPassword}
+                profile={profile}
               />
               <div className="actions">
                 <Button type="submit" disabled={connecting}>
@@ -469,100 +468,111 @@ export function WorkspaceLive({
             )}
           </CardContent>
         </Card>
-        <Card
-          className="live-workbench-pane min-w-0"
-          size="sm"
-          role="region"
-          aria-labelledby="live-inspector-title"
-        >
-          <CardHeader className="flex flex-wrap items-start justify-between gap-2">
-            <div className="flex items-center gap-1">
-              <CardTitle
-                id="live-inspector-title"
-                role="heading"
-                aria-level={2}
-              >
-                Payload inspector
-              </CardTitle>
-              <PanelInfo title="Payload inspector">
-                Inspect the selected topic’s latest payload and its MQTT
-                details. Use Search payload to find matching lines or Copy
-                payload to copy the captured content.
-              </PanelInfo>
-            </div>
-            <LiveExport
-              root={root}
-              connected={data.connected}
-              connectionName={profile.name}
-              topic={
-                selected?.topic ??
-                data.topics.find(({ id }) => id === selectedId)?.topic
-              }
-            />
-          </CardHeader>
-          <ScrollArea
-            className="live-workbench-pane-content live-workbench-scroll"
-            viewportProps={{ role: "region", "aria-label": "Payload details" }}
+        <div className="live-workbench-side">
+          <Card
+            className="live-workbench-pane min-w-0"
+            size="sm"
+            role="region"
+            aria-labelledby="live-inspector-title"
           >
-            <CardContent className="form-stack grid-cols-1">
-              {selected && live ? (
-                <>
-                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-                    <TruncatedText
-                      className="mono"
-                      text={selected.topic}
-                      maxCharacters={72}
+            <CardHeader className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex items-center gap-1">
+                <CardTitle
+                  id="live-inspector-title"
+                  role="heading"
+                  aria-level={2}
+                >
+                  Payload inspector
+                </CardTitle>
+                <PanelInfo title="Payload inspector">
+                  Inspect the selected topic’s latest payload and its MQTT
+                  details. Use Search payload to find matching lines or Copy
+                  payload to copy the captured content.
+                </PanelInfo>
+              </div>
+              <LiveExport
+                root={root}
+                connected={data.connected}
+                connectionName={profile.name}
+                topic={
+                  selected?.topic ??
+                  data.topics.find(({ id }) => id === selectedId)?.topic
+                }
+              />
+            </CardHeader>
+            <ScrollArea
+              className="live-workbench-pane-content live-workbench-scroll"
+              viewportProps={{
+                role: "region",
+                "aria-label": "Payload details",
+              }}
+            >
+              <CardContent className="form-stack grid-cols-1">
+                {selected && live ? (
+                  <>
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                      <TruncatedText
+                        className="mono"
+                        text={selected.topic}
+                        maxCharacters={72}
+                      />
+                      <CodeBlockCopyButton
+                        key={selected.topic}
+                        value={selected.topic}
+                        size="icon-sm"
+                        aria-label="Copy topic"
+                        title="Copy topic"
+                      />
+                    </div>
+                    <div className="actions">
+                      <Badge
+                        variant={readError || paused ? "outline" : "secondary"}
+                      >
+                        {readError
+                          ? "Reconnecting"
+                          : paused
+                            ? "Paused"
+                            : "Live"}
+                      </Badge>
+                      <Badge variant="outline">QoS {live.qos}</Badge>
+                      <Badge variant="outline">{live.size} bytes</Badge>
+                      {live.retained && (
+                        <Badge variant="outline">Retained</Badge>
+                      )}
+                      <time dateTime={new Date(live.receivedAt).toISOString()}>
+                        {new Date(live.receivedAt).toLocaleTimeString()}
+                      </time>
+                    </div>
+                    <MessagePayload
+                      key={`live-payload:${selected.id}`}
+                      message={live}
                     />
-                    <CodeBlockCopyButton
-                      key={selected.topic}
-                      value={selected.topic}
-                      size="icon-sm"
-                      aria-label="Copy topic"
-                      title="Copy topic"
+                    <PayloadSchema
+                      key={selected.id}
+                      available={
+                        live.payload.format === "json" && !live.truncated
+                      }
+                      profilePath={profilePath}
+                      messagePath={`${root}/payloads/${selected.id}`}
                     />
-                  </div>
-                  <div className="actions">
-                    <Badge
-                      variant={readError || paused ? "outline" : "secondary"}
-                    >
-                      {readError ? "Reconnecting" : paused ? "Paused" : "Live"}
-                    </Badge>
-                    <Badge variant="outline">QoS {live.qos}</Badge>
-                    <Badge variant="outline">{live.size} bytes</Badge>
-                    {live.retained && <Badge variant="outline">Retained</Badge>}
-                    <time dateTime={new Date(live.receivedAt).toISOString()}>
-                      {new Date(live.receivedAt).toLocaleTimeString()}
-                    </time>
-                  </div>
-                  <MessagePayload
-                    key={`live-payload:${selected.id}`}
-                    message={live}
-                  />
-                  <PayloadSchema
-                    key={selected.id}
-                    available={
-                      live.payload.format === "json" && !live.truncated
-                    }
-                    profilePath={profilePath}
-                    messagePath={`${root}/payloads/${selected.id}`}
-                  />
-                </>
-              ) : (
-                <Empty title="Select a topic">
-                  Select a topic to see its latest payload.
-                </Empty>
-              )}
-            </CardContent>
-          </ScrollArea>
-        </Card>
-        <RecentTopicMessages
-          key={selectedId}
-          topic={selected}
-          message={recent}
-          selectedSequence={selectedMessage}
-          selectionPaused={paused}
-          onSelect={setSelectedMessage}
-        />
+                  </>
+                ) : (
+                  <Empty title="Select a topic">
+                    Select a topic to see its latest payload.
+                  </Empty>
+                )}
+              </CardContent>
+            </ScrollArea>
+          </Card>
+          <RecentTopicMessages
+            key={selectedId}
+            topic={selected}
+            message={recent}
+            selectedSequence={selectedMessage}
+            selectionPaused={paused}
+            onSelect={setSelectedMessage}
+          />
+        </div>
       </div>
       <Composer
         profileId={profile.id}

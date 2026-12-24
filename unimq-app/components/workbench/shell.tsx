@@ -3,8 +3,6 @@
 import { Dialog } from "@base-ui/react/dialog"
 import {
   Cable,
-  Server,
-  ChevronDown,
   Menu,
   Moon,
   Network,
@@ -16,9 +14,18 @@ import {
 import Link from "next/link"
 import { useTheme } from "next-themes"
 import { Button } from "@/components/ui/button"
-import { SidebarMenu, SidebarMenuItem } from "@/components/ui/sidebar"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { SidebarHeader } from "@/components/ui/sidebar"
 import { BrandLogo } from "./brand-logo"
-import { GlassDialog, Status } from "./ui"
+import { BrokerContext, GlassDialog, ScreenHeaderTarget } from "./ui"
+import { WorkspaceCombobox } from "./workspace-combobox"
 import { usePathname, useRouter } from "next/navigation"
 import type { Profile } from "@/components/live/types"
 import { actionFailure, actionSuccess, api } from "@/components/live/api"
@@ -61,6 +68,7 @@ export function useProfileConnection(profile: Profile) {
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const pathname = usePathname()
+  const [pageHeader, setPageHeader] = useState<HTMLDivElement | null>(null)
   const profileId =
     pathname.startsWith("/workbench/") || pathname.startsWith("/connections/")
       ? pathname.split("/")[2]
@@ -92,7 +100,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const { resolvedTheme, setTheme } = useTheme()
   const router = useRouter()
   const [shortcuts, setShortcuts] = useState(defaultShortcuts)
-  const commandTrigger = useRef<HTMLButtonElement | null>(null)
+  const [commandOpen, setCommandOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuTrigger = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     let controller: AbortController | undefined
     async function load() {
@@ -196,7 +206,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         return
       }
       event.preventDefault()
-      if (command === "palette") commandTrigger.current?.click()
+      if (command === "palette") setCommandOpen(true)
       else router.push(navigation[command].path)
     }
     window.addEventListener("keydown", shortcut)
@@ -209,183 +219,151 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         Skip to content
       </a>
       <header className="glass-chrome app-header">
-        <Link href="/" className="brand">
-          <BrandLogo />
-        </Link>
-        <GlassDialog
-          open={workspaceOpen}
-          onOpenChange={setWorkspaceOpen}
-          title="Workspaces"
-          description="Open or manage saved workspaces."
-          trigger={
-            <Button variant="outline" className="workspace-trigger">
-              <Network data-icon="inline-start" />
-              {context?.active?.name ?? "Workspaces"}
-              <ChevronDown data-icon="inline-end" />
-            </Button>
-          }
-        >
-          <div className="form-stack">
-            {context?.records.map((workspace) => (
-              <Button
-                key={workspace.id}
-                variant="outline"
-                disabled={opening}
-                onClick={() => void openWorkspace(workspace.id)}
-              >
-                {workspace.name}
-                {workspace.id === context.active?.id && (
-                  <Status tone="good">Active</Status>
-                )}
-              </Button>
-            ))}
-            {workspaceError && <p role="alert">{workspaceError}</p>}
-            <Dialog.Close
-              nativeButton={false}
-              render={<Link href="/settings" className="text-link" />}
-            >
-              Manage workspaces
-            </Dialog.Close>
+        <SidebarHeader className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 p-0">
+          <Link href="/">
+            <BrandLogo />
+          </Link>
+          <div className="min-w-0">
+            <div className="app-page-header" ref={setPageHeader} />
+            {profile && (
+              <BrokerContext
+                name={profile.name}
+                host={profile.host}
+                connected={connected}
+              />
+            )}
           </div>
-        </GlassDialog>
-        <p className="broker-context">
-          <Server size={14} aria-hidden="true" />
-          <strong>{profile?.name ?? "MQTT Workbench"}</strong>
-          <span className="mono muted">{profile?.host ?? "Local runtime"}</span>
-        </p>
-        <div className="header-actions">
-          <Status tone={connected ? "good" : "neutral"}>
-            <span className="capitalize">
-              {profile?.connection.state ?? "Local"}
-            </span>
-          </Status>
-          <GlassDialog
-            title="Command palette"
-            description="Navigate the workbench."
-            trigger={
-              <Button
-                ref={commandTrigger}
-                variant="ghost"
-                size="icon"
-                aria-label="Open command palette"
-                aria-keyshortcuts={
-                  shortcuts.palette
-                    ? `${shortcuts.palette.replace("Mod", "Control")} ${shortcuts.palette.replace("Mod", "Meta")}`
-                    : undefined
-                }
-                title="Command palette"
-              >
-                <Search />
-              </Button>
-            }
-          >
-            <nav className="menu-links" aria-label="Workbench commands">
-              {views.map((key) => {
-                const { title, path, icon: Icon } = navigation[key]
-                return (
-                  <Dialog.Close
-                    key={key}
-                    nativeButton={false}
-                    render={
-                      <Link href={key === "workbench" ? workbenchPath : path} />
-                    }
-                  >
-                    <Icon aria-hidden="true" />
-                    {title}
-                  </Dialog.Close>
-                )
-              })}
-            </nav>
-          </GlassDialog>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="theme-toggle"
-            aria-label="Toggle theme"
-            title="Toggle theme"
-            onClick={() =>
-              setTheme(resolvedTheme === "dark" ? "light" : "dark")
-            }
-          >
-            <Sun className="hidden dark:block" />
-            <Moon className="dark:hidden" />
-          </Button>
-          <span className="compact-navigation">
-            <GlassDialog
-              title="Navigation"
-              description="UniMQ workbench"
-              trigger={
-                <Button variant="ghost">
-                  <Menu data-icon="inline-start" />
-                  Menu
-                </Button>
+          <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  ref={menuTrigger}
+                  variant="outline"
+                  size="icon-sm"
+                  className="rounded-none"
+                  aria-label="Open navigation menu"
+                  title="Menu"
+                />
               }
             >
-              <nav className="menu-links" aria-label="Main navigation">
+              <Menu aria-hidden="true" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              className="w-52 rounded-none [&_[role=menuitem]]:rounded-none"
+            >
+              <DropdownMenuGroup>
                 {views.map((key) => {
                   const { title, path, icon: Icon } = navigation[key]
                   return (
-                    <Dialog.Close
+                    <DropdownMenuItem
                       key={key}
-                      nativeButton={false}
+                      className="aria-[current=page]:bg-accent"
                       render={
                         <Link
                           href={key === "workbench" ? workbenchPath : path}
                           aria-current={view === key ? "page" : undefined}
+                          onNavigate={() => setMenuOpen(false)}
                         />
                       }
                     >
                       <Icon aria-hidden="true" />
                       {title}
-                    </Dialog.Close>
+                    </DropdownMenuItem>
                   )
                 })}
-              </nav>
-            </GlassDialog>
-          </span>
-        </div>
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                <DropdownMenuItem onClick={() => setWorkspaceOpen(true)}>
+                  <Network aria-hidden="true" />
+                  {context?.active?.name ? (
+                    <span className="truncate">
+                      Workspace · {context.active.name}
+                    </span>
+                  ) : (
+                    "Workspaces"
+                  )}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  aria-keyshortcuts={
+                    shortcuts.palette
+                      ? `${shortcuts.palette.replace("Mod", "Control")} ${shortcuts.palette.replace("Mod", "Meta")}`
+                      : undefined
+                  }
+                  onClick={() => setCommandOpen(true)}
+                >
+                  <Search aria-hidden="true" />
+                  Command palette
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() =>
+                    setTheme(resolvedTheme === "dark" ? "light" : "dark")
+                  }
+                >
+                  <Sun aria-hidden="true" className="hidden dark:block" />
+                  <Moon aria-hidden="true" className="dark:hidden" />
+                  Toggle theme
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </SidebarHeader>
       </header>
-      <nav className="app-nav" aria-label="Main navigation">
-        <SidebarMenu>
+      <GlassDialog
+        open={workspaceOpen}
+        onOpenChange={setWorkspaceOpen}
+        finalFocus={menuTrigger}
+        title="Workspaces"
+        description="Open or manage saved workspaces."
+      >
+        <div className="form-stack">
+          <WorkspaceCombobox
+            records={context?.records ?? []}
+            active={context?.active?.id}
+            pending={opening}
+            onSelect={(id) => void openWorkspace(id)}
+          />
+          {workspaceError && <p role="alert">{workspaceError}</p>}
+          <Dialog.Close
+            nativeButton={false}
+            render={<Link href="/settings" className="text-link" />}
+          >
+            Manage workspaces
+          </Dialog.Close>
+        </div>
+      </GlassDialog>
+      <GlassDialog
+        open={commandOpen}
+        onOpenChange={setCommandOpen}
+        title="Command palette"
+        description="Navigate the workbench."
+      >
+        <nav className="menu-links" aria-label="Workbench commands">
           {views.map((key) => {
             const { title, path, icon: Icon } = navigation[key]
             return (
-              <SidebarMenuItem key={key}>
-                <Button
-                  variant="ghost"
-                  nativeButton={false}
-                  render={
-                    <Link
-                      href={key === "workbench" ? workbenchPath : path}
-                      aria-current={view === key ? "page" : undefined}
-                      title={title}
-                    />
-                  }
-                >
-                  <Icon aria-hidden="true" />
-                  <span>{title}</span>
-                </Button>
-              </SidebarMenuItem>
+              <Dialog.Close
+                key={key}
+                nativeButton={false}
+                render={
+                  <Link href={key === "workbench" ? workbenchPath : path} />
+                }
+              >
+                <Icon aria-hidden="true" />
+                {title}
+              </Dialog.Close>
             )
           })}
-        </SidebarMenu>
-      </nav>
+        </nav>
+      </GlassDialog>
       <main id="main-content" className="app-main" tabIndex={-1}>
         <ScopedProfile.Provider value={profile}>
-          {children}
+          <ScreenHeaderTarget.Provider value={pageHeader}>
+            {children}
+          </ScreenHeaderTarget.Provider>
         </ScopedProfile.Provider>
       </main>
-      <footer className="app-footer">
-        <span>
-          <RadioIndicator />
-          {profile?.connection.state ?? "MQTT Workbench"}
-        </span>
-      </footer>
     </div>
   )
-}
-
-function RadioIndicator() {
-  return <span className="footer-dot" aria-hidden="true" />
 }

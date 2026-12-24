@@ -1,9 +1,10 @@
 "use client"
 
 import { useProfileConnection } from "@/components/workbench/shell"
-import { ChevronDown, Lock, Settings2 } from "lucide-react"
+import { ChevronDown, Lock, Pencil, Settings, Settings2 } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { brokerTransports } from "@/lib/broker-endpoint"
+import { allowsPlaintext, rememberPlaintext } from "@/lib/plaintext-consent"
 import { Label } from "@/components/ui/label"
 import {
   Collapsible,
@@ -24,8 +25,15 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useActionState, useId, useState } from "react"
+import {
+  startTransition,
+  useActionState,
+  useId,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import { GlassDialog, Status } from "@/components/workbench/ui"
+import { WorkspaceCombobox } from "@/components/workbench/workspace-combobox"
 import { actionFailure, actionSuccess, api } from "./api"
 import type { Profile } from "./types"
 
@@ -60,17 +68,30 @@ export async function connectionCredentials(fields: FormData) {
   }
 }
 
+function subscribeToStorage(callback: () => void) {
+  window.addEventListener("storage", callback)
+  return () => window.removeEventListener("storage", callback)
+}
+
 export function CredentialFields({
   secure,
   includePassword = true,
   hasSavedPassword = false,
+  profile,
 }: {
   secure: boolean
   includePassword?: boolean
   hasSavedPassword?: boolean
+  profile?: Profile
 }) {
   const id = useId()
   const [replacePassword, setReplacePassword] = useState(false)
+  const [allowPlaintext, setAllowPlaintext] = useState<boolean>()
+  const savedConsent = useSyncExternalStore(
+    subscribeToStorage,
+    () => Boolean(profile && !secure && allowsPlaintext(profile)),
+    () => false
+  )
   return (
     <FieldGroup>
       {includePassword && hasSavedPassword && !replacePassword && (
@@ -98,9 +119,18 @@ export function CredentialFields({
       )}
       {!secure && (
         <Label className="checkbox-field">
-          <Checkbox name="allowPlaintext" />
-          Allow this unencrypted connection. The broker credentials and messages
-          travel without TLS.
+          <input
+            type="checkbox"
+            name="allowPlaintext"
+            className="size-4 shrink-0 accent-primary"
+            checked={allowPlaintext ?? savedConsent}
+            onChange={({ currentTarget: { checked } }) => {
+              setAllowPlaintext(checked)
+              if (profile) rememberPlaintext(profile, checked)
+            }}
+          />
+          Allow unencrypted connections to this broker. The broker credentials
+          and messages travel without TLS.
         </Label>
       )}
       {secure && (
@@ -202,7 +232,7 @@ export function ProfileForm({
         }
         if (fields.get("operation") === "save-connect") {
           const result = await api<{
-            profile: Pick<Profile, "id" | "revision">
+            profile: Omit<Profile, "connection">
             error: string | null
           }>("/profiles/save-connect", {
             method: "POST",
@@ -218,6 +248,7 @@ export function ProfileForm({
               },
             }),
           })
+          if (!secure) rememberPlaintext(result.profile, allowPlaintext)
           if (result.error) {
             const { id, revision } = result.profile
             setSavedTarget({ id, revision })
@@ -250,7 +281,7 @@ export function ProfileForm({
         )
         actionSuccess("Broker profile saved", name)
         onSaved?.()
-        router.push(`/connections/${saved.id}`)
+        if (!profile) router.push(`/connections/${saved.id}`)
         router.refresh()
         return ""
       } catch (error) {
@@ -496,27 +527,16 @@ export function WorkspaceControls({
   return (
     <div className="workspace-connection-controls">
       {(records.length > 1 || (!active && records.length > 0)) && (
-        <form action={change} className="actions">
-          <FieldLabel htmlFor="workspace-select">Workspace</FieldLabel>
-          <NativeSelect
-            id="workspace-select"
-            name="workspace"
-            required
-            defaultValue={active ?? ""}
-          >
-            <NativeSelectOption value="" disabled>
-              Select a workspace
-            </NativeSelectOption>
-            {records.map(({ id, name }) => (
-              <NativeSelectOption key={id} value={id}>
-                {name}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          <Button type="submit" variant="outline" disabled={pending}>
-            Open
-          </Button>
-        </form>
+        <WorkspaceCombobox
+          records={records}
+          active={active}
+          pending={pending}
+          onSelect={(id) => {
+            const fields = new FormData()
+            fields.set("workspace", id)
+            startTransition(() => change(fields))
+          }}
+        />
       )}
       <GlassDialog
         open={creating}
@@ -551,7 +571,52 @@ export function WorkspaceControls({
   )
 }
 
-export function ProfileRowAction({ profile }: Readonly<{ profile: Profile }>) {
+function EditProfile({
+  profile,
+  workspaceId,
+  disabled = false,
+}: {
+  profile: Profile
+  workspaceId?: string
+  disabled?: boolean
+}) {
+  const [open, setOpen] = useState(false)
+
+  return (
+    <GlassDialog
+      open={open}
+      onOpenChange={setOpen}
+      title="Edit profile"
+      className="connection-dialog"
+      description={profile.name}
+      trigger={
+        <Button
+          variant="outline"
+          size="icon-sm"
+          disabled={disabled}
+          aria-label={`Edit ${profile.name}`}
+          title={disabled ? "Disconnect before editing" : "Edit profile"}
+        >
+          <Pencil aria-hidden="true" />
+        </Button>
+      }
+    >
+      <ProfileForm
+        profile={profile}
+        workspaceId={workspaceId}
+        onSaved={() => setOpen(false)}
+      />
+    </GlassDialog>
+  )
+}
+
+export function ProfileRowAction({
+  profile,
+  workspaceId,
+}: {
+  profile: Profile
+  workspaceId: string
+}) {
   const router = useRouter()
   const [error, disconnect, pending] = useActionState(async () => {
     try {
@@ -563,26 +628,45 @@ export function ProfileRowAction({ profile }: Readonly<{ profile: Profile }>) {
       return actionFailure("Couldn’t disconnect MQTT", error)
     }
   }, "")
-  if (profile.connection.state === "disconnected")
-    return (
-      <Button
-        variant="outline"
-        nativeButton={false}
-        render={<Link href={`/workbench/${profile.id}?open=1`} />}
-      >
-        Open
-      </Button>
-    )
-
+  const disconnected = profile.connection.state === "disconnected"
   return (
-    <form action={disconnect}>
-      <Button type="submit" variant="outline" disabled={pending}>
-        {profile.connection.state === "connected"
-          ? "Disconnect"
-          : "Cancel connection"}
-      </Button>
+    <div>
+      <div className="flex flex-wrap items-center justify-end gap-1">
+        {disconnected ? (
+          <Button
+            variant="outline"
+            nativeButton={false}
+            render={<Link href={`/workbench/${profile.id}?open=1`} />}
+          >
+            Open
+          </Button>
+        ) : (
+          <form action={disconnect}>
+            <Button type="submit" variant="outline" disabled={pending}>
+              {profile.connection.state === "connected"
+                ? "Disconnect"
+                : "Cancel connection"}
+            </Button>
+          </form>
+        )}
+        <EditProfile
+          profile={profile}
+          workspaceId={workspaceId}
+          disabled={!disconnected}
+        />
+        <Button
+          variant="outline"
+          size="icon-sm"
+          nativeButton={false}
+          aria-label={`Connection settings for ${profile.name}`}
+          title="Connection settings"
+          render={<Link href={`/connections/${profile.id}`} />}
+        >
+          <Settings aria-hidden="true" />
+        </Button>
+      </div>
       {error && <p role="alert">{error}</p>}
-    </form>
+    </div>
   )
 }
 
@@ -594,7 +678,6 @@ export function ProfileConnection({
   workspaceId?: string
 }) {
   const router = useRouter()
-  const [editing, setEditing] = useState(false)
   const connection = useProfileConnection(profile)
   const connected = connection.state === "connected"
   const waiting =
@@ -617,6 +700,7 @@ export function ProfileConnection({
         } else if (operation === "disconnect") {
           await api(path + "/connection", { method: "DELETE" })
           actionSuccess("MQTT disconnected", profile.name)
+          router.push("/connections")
         } else {
           const credentials = await connectionCredentials(fields)
           await api(path + "/connect", {
@@ -665,6 +749,7 @@ export function ProfileConnection({
             includePassword={Boolean(profile.username)}
             secure={brokerTransports[profile.transport].secure}
             hasSavedPassword={profile.hasSavedPassword}
+            profile={profile}
           />
         )}
         <div className="actions">
@@ -720,20 +805,7 @@ export function ProfileConnection({
         {result && <p role="status">{result}</p>}
       </form>
       {!connected && !waiting && (
-        <GlassDialog
-          open={editing}
-          onOpenChange={setEditing}
-          title="Edit profile"
-          className="connection-dialog"
-          description={profile.name}
-          trigger={<Button variant="outline">Edit profile</Button>}
-        >
-          <ProfileForm
-            profile={profile}
-            workspaceId={workspaceId}
-            onSaved={() => setEditing(false)}
-          />
-        </GlassDialog>
+        <EditProfile profile={profile} workspaceId={workspaceId} />
       )}
     </div>
   )
