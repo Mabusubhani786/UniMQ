@@ -74,7 +74,7 @@ export default async function Page() {
             <h2>Connections</h2>
             {addConnection}
           </div>
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,23rem),1fr))] gap-3">
+          <div className="grid grid-cols-[repeat(auto-fill,min(100%,22rem))] gap-3">
             {profiles.map((profile) => (
               <ProfileCard
                 key={profile.id}

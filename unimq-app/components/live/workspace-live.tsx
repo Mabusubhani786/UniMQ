@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ReactNode,
 } from "react"
 import { diffLines } from "diff"
 import { CodeXml, FileDiff, Network, Pause, Play } from "lucide-react"
@@ -17,13 +18,20 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ContentSkeleton, Skeleton } from "@/components/ui/skeleton"
 import { SubmitButton } from "@/components/ui/submit-button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Card,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
 import {
   CodeBlock,
   CodeBlockActions,
   CodeBlockContent,
   CodeBlockCopyButton,
   CodeBlockHeader,
+  CodeBlockLine,
 } from "@/components/ui/code-block"
 import { GooeyInput } from "@/components/ui/gooey-input"
 import {
@@ -70,20 +78,20 @@ type PayloadMode = "raw" | "difference"
 function MessagePayload({
   message,
   previous,
+  children,
 }: {
   message: MessagePreview
   previous: NonNullable<Snapshot["selected"]>["previousPayload"]
+  children: ReactNode
 }) {
   const { payload, truncated } = message
   const preview = payload.text ?? payload.hex
-  const [selectedMode, setMode] = useState<PayloadMode>()
-  const mode =
-    selectedMode === "raw" && !payload.json ? undefined : selectedMode
+  const [mode, setMode] = useState<PayloadMode>("raw")
+  const rawLabel = payload.json ? "Show raw JSON" : "Show raw payload"
   const formatted = useMemo(
     () => (payload.json ? formatJsonPayload(payload.json) : preview),
     [payload.json, preview]
   )
-  const display = mode === "raw" ? preview : formatted
   const difference = useMemo(() => {
     if (mode !== "difference" || !previous || truncated) return
     const before = previous.json
@@ -92,40 +100,43 @@ function MessagePayload({
     return diffLines(before, formatted ?? "", {
       maxEditLength: 2048,
       timeout: 50,
-    })?.flatMap(({ added, removed, value }) =>
-      added || removed
-        ? value
-            .replace(/\n$/, "")
-            .split("\n")
-            .map((line) => ({
-              line,
-              change: added ? ("added" as const) : ("removed" as const),
-            }))
-        : []
-    )
+    })
   }, [mode, previous, truncated, formatted])
   const differenceStatus =
-    !previous || truncated
-      ? "A complete current and previous message are required to compare changes."
-      : !difference
-        ? "This payload has too many changes to compare here."
-        : "No changes from the previous message."
+    mode !== "difference"
+      ? undefined
+      : !previous || truncated
+        ? "A complete current and previous message are required to compare changes."
+        : !difference
+          ? "This payload has too many changes to compare here."
+          : difference.some(({ added, removed }) => added || removed)
+            ? undefined
+            : "No changes from the previous message."
   const [search, setSearch] = useState("")
   const viewport = useRef<HTMLDivElement>(null)
   const query = search.trim().toLowerCase()
   const lines = useMemo(
     () =>
-      (mode === "difference"
-        ? difference
+      (difference
+        ? difference.flatMap(({ added, removed, value }) => {
+            const change = added
+              ? ("added" as const)
+              : removed
+                ? ("removed" as const)
+                : undefined
+            const content = value.replace(/\n$/, "")
+            const rows = change || query ? content.split("\n") : [content]
+            return rows.map((line) => ({ line, change }))
+          })
         : query
-          ? display?.split("\n").map((line) => ({ line, change: undefined }))
+          ? formatted?.split("\n").map((line) => ({ line, change: undefined }))
           : undefined
       )?.map(({ line, change }) => ({
         line,
         change,
         match: Boolean(query) && line.toLowerCase().includes(query),
       })),
-    [difference, display, mode, query]
+    [difference, formatted, query]
   )
   const matchCount = lines?.filter(({ match }) => match).length ?? 0
 
@@ -140,6 +151,44 @@ function MessagePayload({
 
   return (
     <>
+      <div className="actions">
+        {children}
+        {(preview || previous) && (
+          <ToggleGroup
+            aria-label="Payload view"
+            value={[mode]}
+            onValueChange={([next]) => {
+              if (next === "raw" || next === "difference") setMode(next)
+            }}
+            multiple={false}
+            size="sm"
+            spacing={1}
+            className="ms-auto [&_[aria-pressed=true]]:bg-primary [&_[aria-pressed=true]]:text-primary-foreground [&_[data-slot=toggle-group-item]]:px-0"
+          >
+            <Tooltip>
+              <TooltipTrigger
+                render={<ToggleGroupItem value="raw" aria-label={rawLabel} />}
+              >
+                <CodeXml aria-hidden="true" />
+              </TooltipTrigger>
+              <TooltipContent>{rawLabel}</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <ToggleGroupItem
+                    value="difference"
+                    aria-label="Compare with the previous message"
+                  />
+                }
+              >
+                <FileDiff aria-hidden="true" />
+              </TooltipTrigger>
+              <TooltipContent>Compare with the previous message</TooltipContent>
+            </Tooltip>
+          </ToggleGroup>
+        )}
+      </div>
       {truncated && (
         <p className="muted">This earlier capture is incomplete.</p>
       )}
@@ -151,52 +200,7 @@ function MessagePayload({
           size="sm"
           className="bg-(--payload-surface) text-[color:var(--payload-ink)]"
         >
-          <CodeBlockHeader className="flex-wrap justify-between gap-1">
-            <ToggleGroup
-              aria-label="Payload view"
-              value={mode ? [mode] : []}
-              onValueChange={([next]) =>
-                setMode(
-                  next === "raw" || next === "difference" ? next : undefined
-                )
-              }
-              multiple={false}
-              size="sm"
-              spacing={1}
-              className="gap-1 [&_[aria-pressed=true]]:bg-white/25 [&_[aria-pressed=true]]:text-white [&_[data-slot=toggle-group-item]]:size-7 [&_[data-slot=toggle-group-item]]:min-w-7 [&_[data-slot=toggle-group-item]]:rounded-[5px] [&_[data-slot=toggle-group-item]]:p-0 [&_[data-slot=toggle-group-item]:hover]:bg-white/15 [&_[data-slot=toggle-group-item]:hover]:text-white"
-            >
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <ToggleGroupItem
-                      value="raw"
-                      aria-label="Raw JSON payload"
-                      disabled={!payload.json}
-                    />
-                  }
-                >
-                  <CodeXml aria-hidden="true" />
-                </TooltipTrigger>
-                <TooltipContent>
-                  {mode === "raw" ? "Show formatted JSON" : "Show raw JSON"}
-                </TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <ToggleGroupItem
-                      value="difference"
-                      aria-label="Changes from the previous message"
-                    />
-                  }
-                >
-                  <FileDiff aria-hidden="true" />
-                </TooltipTrigger>
-                <TooltipContent>
-                  Compare with the previous message
-                </TooltipContent>
-              </Tooltip>
-            </ToggleGroup>
+          <CodeBlockHeader className="justify-end">
             <CodeBlockActions className="m-0 max-w-full flex-wrap justify-end">
               <GooeyInput
                 iconOnly
@@ -220,56 +224,52 @@ function MessagePayload({
             wrap
             scrollRef={viewport}
             aria-label={
-              mode === "difference"
+              difference
                 ? "Payload differences"
-                : payload.format === "json" && mode !== "raw"
+                : payload.json
                   ? "Formatted JSON payload"
                   : "Raw payload"
             }
             className="max-h-[clamp(6rem,32dvh,24rem)]"
           >
-            {mode === "difference" && !lines?.length
-              ? differenceStatus
-              : lines
-                ? lines.map(({ line, change, match }, index) => (
-                    <span
-                      className={
-                        change === "added"
-                          ? "grid min-w-0 grid-cols-[1.5rem_minmax(0,1fr)] bg-emerald-950 text-emerald-100"
-                          : change === "removed"
-                            ? "grid min-w-0 grid-cols-[1.5rem_minmax(0,1fr)] bg-red-950 text-red-100"
-                            : "min-w-0"
-                      }
-                      key={index}
-                      data-change={change}
-                    >
-                      {change && (
-                        <>
-                          <span
-                            aria-hidden="true"
-                            className="text-center select-none"
-                          >
-                            {change === "added" ? "+" : "−"}
-                          </span>
-                          <span className="sr-only">{change} </span>
-                        </>
-                      )}
-                      {match ? (
-                        <mark
-                          data-payload-match
-                          className="bg-primary text-primary-foreground"
-                        >
-                          {line}
-                        </mark>
-                      ) : (
-                        line
-                      )}
-                      {!change && index < lines.length - 1 && "\n"}
-                    </span>
-                  ))
-                : display || "This message has no content to display."}
+            {lines?.length
+              ? lines.map(({ line, change, match }, index) => (
+                  <CodeBlockLine
+                    variant={change}
+                    className={
+                      change === "added"
+                        ? "bg-emerald-950 text-emerald-100 after:text-emerald-100"
+                        : change === "removed"
+                          ? "bg-red-950 text-red-100 after:text-red-100"
+                          : undefined
+                    }
+                    style={
+                      difference ? { paddingInlineStart: "1.5rem" } : undefined
+                    }
+                    key={index}
+                    data-change={change}
+                  >
+                    {change && <span className="sr-only">{change} </span>}
+                    {match ? (
+                      <mark
+                        data-payload-match
+                        className="bg-primary text-primary-foreground"
+                      >
+                        {line}
+                      </mark>
+                    ) : (
+                      line
+                    )}
+                  </CodeBlockLine>
+                ))
+              : formatted || "This message has no content to display."}
           </CodeBlockContent>
-          {query && (mode !== "difference" || Boolean(lines?.length)) && (
+          {differenceStatus && (
+            <p role="status" className="px-3 pb-2 text-xs text-white/75">
+              {differenceStatus}
+            </p>
+          )}
+          {query && (
             <p role="status" className="px-3 pb-2 text-xs text-white/75">
               {matchCount
                 ? `${matchCount} matching ${matchCount === 1 ? "line" : "lines"}`
@@ -607,7 +607,11 @@ export function WorkspaceLive({
                         title="Copy topic"
                       />
                     </div>
-                    <div className="actions">
+                    <MessagePayload
+                      key={`live-payload:${selected.id}`}
+                      message={live}
+                      previous={selected.previousPayload}
+                    >
                       <Badge
                         variant={readError || paused ? "outline" : "secondary"}
                       >
@@ -625,21 +629,7 @@ export function WorkspaceLive({
                       <time dateTime={new Date(live.receivedAt).toISOString()}>
                         {new Date(live.receivedAt).toLocaleTimeString()}
                       </time>
-                    </div>
-                    <MessagePayload
-                      key={`live-payload:${selected.id}`}
-                      message={live}
-                      previous={selected.previousPayload}
-                    />
-                    <PayloadSchema
-                      key={selected.id}
-                      available={
-                        live.payload.format === "json" && !live.truncated
-                      }
-                      profilePath={profilePath}
-                      messagePath={`${root}/payloads/${selected.id}`}
-                      topic={selected.topic}
-                    />
+                    </MessagePayload>
                   </>
                 ) : loadingTopic ? (
                   <ContentSkeleton label="Loading payload" />
@@ -650,6 +640,17 @@ export function WorkspaceLive({
                 )}
               </CardContent>
             </ScrollArea>
+            {selected && live && (
+              <CardFooter className="shrink-0 *:w-full">
+                <PayloadSchema
+                  key={selected.id}
+                  available={live.payload.format === "json" && !live.truncated}
+                  profilePath={profilePath}
+                  messagePath={`${root}/payloads/${selected.id}`}
+                  topic={selected.topic}
+                />
+              </CardFooter>
+            )}
           </Card>
           <RecentTopicMessages
             key={selectedId}

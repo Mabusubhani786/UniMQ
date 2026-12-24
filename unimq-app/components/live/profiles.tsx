@@ -820,7 +820,7 @@ export function ProfileCard({
   return (
     <Card
       size="sm"
-      className="relative min-w-0 gap-3 transition-shadow focus-within:ring-ring hover:ring-border"
+      className="relative min-w-0 gap-2 transition-shadow focus-within:ring-ring hover:ring-border data-[size=sm]:[--card-spacing:--spacing(3)]"
     >
       <CardHeader className="flex flex-row items-center justify-between gap-3">
         <div className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
@@ -925,19 +925,17 @@ export function ProfileCard({
           </ConnectionDialog>
         </div>
       </CardHeader>
-      <CardContent className="grid gap-3">
-        <dl className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 rounded-[12px] border border-foreground/10 bg-muted/60 p-3 text-xs">
+      <CardContent className="grid gap-2">
+        <dl className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 rounded-[12px] border border-foreground/10 bg-muted/60 p-2.5 text-xs">
           <div className="grid min-w-0 gap-1.5">
             <dt className="text-[11px] font-medium text-muted-foreground">Host</dt>
-            <dd className="flex min-w-0 flex-wrap items-center gap-1">
-              <span className="mono min-w-0 wrap-anywhere">
-                {endpoint}
-              </span>
+            <dd className="flex min-w-0 items-center gap-1">
+              <TruncatedText className="mono relative z-10" text={endpoint} />
               <Button
                 type="button"
                 variant="ghost"
                 size="icon-xs"
-                className={`relative z-10 ${cardIconClass}`}
+                className={`relative z-10 shrink-0 ${cardIconClass}`}
                 aria-label="Copy host address"
                 title="Copy host address"
                 onClick={async () => {

@@ -450,14 +450,14 @@ test(
           const capture = await request(exportPath, "POST")
           assert.equal(capture.status, 200)
           const captured = capture.json()
-          for (let index = 0; index < 24; index++)
+          for (let index = 0; index < 54; index++)
             await peer.publishAsync(liveTopic, `{"value":${index}}`, { qos: 1 })
           const otherTopic = `${namespace}/workspace/other`
           await peer.publishAsync(otherTopic, emitted, { qos: 1 })
           for (let attempt = 0; attempt < 50; attempt++) {
             live = await json(liveUrl, 200)
             if (
-              live.selected.payload.text === '{"value":23}' &&
+              live.selected.payload.text === '{"value":53}' &&
               live.topics.some(
                 (record: { topic: string }) => record.topic === otherTopic
               )
@@ -465,14 +465,19 @@ test(
               break
             await delay(20)
           }
-          assert.equal(live.selected.recent.length, 20)
-          assert.equal(live.topics.find(normalTopic)?.summary, '{"value":23}')
+          assert.deepEqual(
+            live.selected.recent.map(
+              ({ summary }: { summary: string }) => summary
+            ),
+            Array.from({ length: 50 }, (_, index) => `{"value":${53 - index}}`)
+          )
+          assert.equal(live.topics.find(normalTopic)?.summary, '{"value":53}')
           assert.deepEqual(live.selected.previousPayload, {
-            text: '{"value":22}',
-            json: '{"value":22}',
+            text: '{"value":52}',
+            json: '{"value":52}',
           })
           assert.equal(live.generationId, generationBeforeBurst)
-          assert.equal(live.sequence - sequenceBeforeBurst, 25)
+          assert.equal(live.sequence - sequenceBeforeBurst, 55)
           assert.ok(live.bufferUsage > 0 && live.bufferUsage <= 100)
           const pausedAfterBurst = await json(pausedUrl, 200)
           assert.equal(pausedAfterBurst.pausedBuffer.after, sequenceBeforeBurst)
@@ -487,14 +492,14 @@ test(
             200
           )
           assert.equal(earlier.selected.tree.children[0].text, "4")
-          assert.equal(earlier.selected.live.tree.children[0].text, "23")
+          assert.equal(earlier.selected.live.tree.children[0].text, "53")
           assert.deepEqual(
             earlier.selected.previousPayload,
             live.selected.previousPayload
           )
           assert.equal((await request(exportPath, "DELETE")).status, 204)
           const records = await captured
-          assert.equal(records.length, 25)
+          assert.equal(records.length, 55)
           assert.equal(records.at(-1).topic, otherTopic)
           assert.deepEqual(
             Buffer.from(records.at(-1).payload.data, "base64"),

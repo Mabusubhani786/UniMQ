@@ -1678,7 +1678,7 @@ kbd {
   justify-self: start;
 }
 
-body:has([data-settings-sheet] [data-slot="sheet-footer"]) [data-slot="toast-viewport"] {
+body:has([data-settings-sheet] [data-slot="sheet-footer"]) [data-sonner-toaster] {
   bottom: 4.5rem;
 }
 

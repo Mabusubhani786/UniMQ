@@ -1,4 +1,4 @@
-import { toast } from "@/components/ui/toast"
+import { toast } from "sonner"
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers)
@@ -24,11 +24,11 @@ export function errorText(error: unknown) {
 }
 
 export function actionSuccess(title: string, description?: string) {
-  toast.add({ title, description, type: "success" })
+  toast.success(title, { description })
 }
 
 export function actionFailure(title: string, error: unknown) {
   const description = typeof error === "string" ? error : errorText(error)
-  toast.add({ title, description, type: "error" })
+  toast.error(title, { description })
   return description
 }

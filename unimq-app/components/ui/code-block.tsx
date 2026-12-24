@@ -3,10 +3,10 @@
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
+import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { toast } from "@/components/ui/toast"
 import { CheckIcon, CopyIcon } from "lucide-react"
 
 const codeBlockVariants = cva(
@@ -123,11 +123,9 @@ function CodeBlockCopyButton({
             .writeText(value)
             .then(() => {
               setCopied(true)
-              toast.add({ title: "Copied to clipboard", type: "success" })
+              toast.success("Copied to clipboard")
             })
-            .catch(() =>
-              toast.add({ title: "Couldn’t copy to clipboard", type: "error" })
-            )
+            .catch(() => toast.error("Couldn’t copy to clipboard"))
         }}
         {...props}
       >

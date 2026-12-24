@@ -266,7 +266,7 @@ export function RecentTopicMessages({
               History
             </CardTitle>
             <PanelInfo title="Message history">
-              Shows up to 20 messages for the selected topic on this connection,
+              Shows up to 50 messages for the selected topic on this connection,
               newest first. Rows show receipt time, QoS, and a payload preview.
               Open a row to see the captured payload, message size, and retained
               status.

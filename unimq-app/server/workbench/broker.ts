@@ -73,7 +73,7 @@ interface WorkspaceView {
 
 const workspaceTopicLimit = 512
 const workspaceBufferBytes = 16 * 1024 * 1024
-const recentMessageLimit = 20
+const recentMessageLimit = 50
 const messageSummaryBytes = 160
 
 function messageSize(message: WorkspaceMessage, after = 0) {
