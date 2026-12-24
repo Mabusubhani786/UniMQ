@@ -15,7 +15,7 @@ export interface Draft {
   properties?: z.infer<typeof publication>["properties"]
   topic: string
   payload: string
-  encoding: "utf8" | "json" | "hex" | "base64"
+  encoding: "utf8" | "json" | "xml" | "hex" | "base64"
   qos: 0 | 1 | 2
   retain: boolean
 }

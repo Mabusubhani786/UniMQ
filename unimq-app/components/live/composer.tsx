@@ -2,67 +2,166 @@
 
 import { Button } from "@/components/ui/button"
 import {
-  Sheet,
-  SheetTrigger,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetDescription,
-  SheetFooter,
-  SheetClose,
-} from "@/components/ui/sheet"
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  CardFooter,
+} from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Checkbox } from "@/components/ui/checkbox"
-import { FieldGroup } from "@/components/ui/field"
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "@/components/ui/field"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+} from "@/components/ui/combobox"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
+import { CodeBlock, CodeBlockContent } from "@/components/ui/code-block"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Spinner } from "@/components/ui/spinner"
+import { formatJsonPayload } from "@/lib/format-json-payload"
 import { Label } from "@/components/ui/label"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
-import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert"
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { useActionState, useState } from "react"
-import { ArrowUpRight, CheckCircle2, AlertCircle } from "lucide-react"
-import { api, errorText } from "./api"
+import { useActionState, useMemo, useState } from "react"
+import { Send } from "lucide-react"
+import { actionFailure, actionSuccess, api, errorText } from "./api"
 import type { Draft, Template } from "./types"
+
+const encodings = {
+  utf8: "Raw",
+  xml: "XML",
+  json: "JSON",
+  hex: "Hex",
+  base64: "Base64",
+} satisfies Record<Draft["encoding"], string>
+const qosLevels = ["0", "1", "2"]
+
+function inspectPayload(
+  payload: string,
+  encoding: Draft["encoding"],
+  format = false
+) {
+  if (!payload) return {}
+  if (encoding === "json") {
+    try {
+      JSON.parse(payload)
+      return format ? { preview: formatJsonPayload(payload) } : {}
+    } catch {
+      return { error: "Enter a valid JSON payload." }
+    }
+  }
+  if (encoding === "xml") {
+    const xml = new DOMParser().parseFromString(payload, "application/xml")
+    if (
+      xml.getElementsByTagNameNS(
+        "http://www.mozilla.org/newlayout/xml/parsererror.xml",
+        "parsererror"
+      ).length
+    )
+      return { error: "Enter a well-formed XML payload." }
+    if (format) {
+      for (const element of xml.querySelectorAll("*")) {
+        if (
+          !element.children.length ||
+          [...element.childNodes].some(
+            (node) => node.nodeType !== Node.ELEMENT_NODE
+          )
+        )
+          continue
+        let depth = 0
+        let ancestor: Element | null = element
+        while (ancestor && depth < 16 && !ancestor.hasAttribute("xml:space")) {
+          depth++
+          ancestor = ancestor.parentElement
+        }
+        if (ancestor) continue
+        const indent = "  ".repeat(depth)
+        for (const child of [...element.children]) child.before("\n" + indent)
+        element.append("\n" + indent.slice(2))
+      }
+      return { preview: new XMLSerializer().serializeToString(xml) }
+    }
+  }
+  return {}
+}
 
 export function Composer({
   profileId,
   profileName,
   connected,
-  initial,
+  topic,
+  onTopicChange,
+  onPublished,
   savedTemplates,
 }: {
   profileId: string
   profileName: string
   connected: boolean
-  initial: Draft
+  topic: string
+  onTopicChange: (topic: string) => void
+  onPublished: (topic: string) => void
   savedTemplates: Template[]
 }) {
-  const [draft, setDraft] = useState(initial)
-  const [topicEdited, setTopicEdited] = useState(false)
-  const activeTopic = topicEdited ? draft.topic : initial.topic
-  const [properties, setProperties] = useState(() =>
-    initial.properties && Object.keys(initial.properties).length
-      ? JSON.stringify(initial.properties, null, 2)
-      : ""
+  const [draft, setDraft] = useState<Omit<Draft, "topic" | "qos">>({
+    payload: "",
+    encoding: "utf8",
+    retain: false,
+  })
+  const [qosInput, setQosInput] = useState("0")
+  const [view, setView] = useState("raw")
+  const [payloadError, setPayloadError] = useState("")
+  const validQos = qosLevels.includes(qosInput)
+  const canFormat = draft.encoding === "json" || draft.encoding === "xml"
+  const formatted = useMemo(
+    () =>
+      view === "formatted" && canFormat
+        ? inspectPayload(draft.payload, draft.encoding, true)
+        : {},
+    [canFormat, draft.encoding, draft.payload, view]
   )
-  function updateDraft(change: Partial<Draft>) {
-    setTopicEdited(true)
-    setDraft({ ...draft, topic: activeTopic, ...change })
+  const [properties, setProperties] = useState("")
+  const [confirmedClearTopic, setConfirmedClearTopic] = useState<string>()
+  function updateDraft(change: Partial<Omit<Draft, "topic" | "qos">>) {
+    setDraft((previous) => ({ ...previous, ...change }))
   }
   const [templates, setTemplates] = useState(savedTemplates)
   const [templateError, setTemplateError] = useState("")
   const root = `/profiles/${profileId}`
   const [result, submit, pending] = useActionState(
     async (_: string, form: FormData) => {
+      setPayloadError("")
+      if (!validQos) return ""
+      const payloadIssue = inspectPayload(draft.payload, draft.encoding).error
+      if (payloadIssue) {
+        setPayloadError(payloadIssue)
+        setView("raw")
+        return ""
+      }
       try {
         const command = {
           ...draft,
-          topic: activeTopic,
+          qos: Number(qosInput) as Draft["qos"],
+          topic,
           properties: properties.trim() ? JSON.parse(properties) : undefined,
         }
         if (form.get("intent") === "template") {
@@ -74,141 +173,227 @@ export function Composer({
             ...templates,
             { id: inserted.id, name: String(form.get("name")) },
           ])
-          return "Template saved"
+          actionSuccess("Publish template saved")
+          return ""
         }
-        if (
-          command.retain &&
-          command.payload === "" &&
-          form.get("confirmClear") !== "on"
-        )
-          return "Confirm clearing the broker’s retained value before publishing."
+        if (command.retain && command.payload === "") {
+          if (confirmedClearTopic !== command.topic)
+            return "Confirm clearing the broker’s retained value before publishing."
+          setConfirmedClearTopic(undefined)
+        }
         const published = await api<{ state: string }>(root + "/publishes", {
           method: "POST",
-          body: JSON.stringify({ ...command, requestId: crypto.randomUUID() }),
+          body: JSON.stringify({
+            ...command,
+            encoding:
+              command.retain && command.payload === ""
+                ? "utf8"
+                : command.encoding,
+            requestId: crypto.randomUUID(),
+          }),
         })
-        return `Publish outcome: ${published.state}`
+        if (published.state === "acknowledged" || published.state === "sent") {
+          onPublished(command.topic)
+          actionSuccess(
+            published.state === "acknowledged"
+              ? "Publish acknowledged"
+              : "Message sent"
+          )
+          return ""
+        }
+        return actionFailure(
+          "Publish not confirmed",
+          `Publish outcome: ${published.state}`
+        )
       } catch (error) {
-        return errorText(error)
+        return actionFailure("Publish action failed", error)
       }
     },
     ""
   )
   return (
-    <Sheet>
-      <SheetTrigger render={<Button />}>
-        <ArrowUpRight data-icon="inline-start" />
-        Publish
-      </SheetTrigger>
-      <SheetContent className="publish-sheet">
-        <SheetHeader>
-          <SheetTitle>Publish message</SheetTitle>
-          <SheetDescription>
-            Review the broker, topic, and payload before sending.
-          </SheetDescription>
-        </SheetHeader>
-        <form className="form-stack publish-form" action={submit}>
-          <FieldGroup>
-            <dl className="publish-scope">
-              <dt>Broker</dt>
-              <dd>{profileName}</dd>
-            </dl>
-            {templates.length > 0 && (
-              <Label>
-                Load template
-                <NativeSelect
-                  defaultValue=""
-                  onChange={async (event) => {
-                    const value = event.target.value
-                    if (!value) return
-                    try {
-                      const loaded = await api<Draft>(
-                        root + "/templates/" + encodeURIComponent(value)
-                      )
-                      setTopicEdited(true)
-                      setDraft({
-                        topic: loaded.topic,
-                        payload: loaded.payload,
-                        encoding: loaded.encoding,
-                        qos: loaded.qos,
-                        retain: loaded.retain,
-                      })
-                      setProperties(
-                        loaded.properties
-                          ? JSON.stringify(loaded.properties, null, 2)
-                          : ""
-                      )
-                      setTemplateError("")
-                    } catch (error) {
-                      setTemplateError(errorText(error))
-                    }
-                  }}
-                >
-                  <NativeSelectOption value="">
-                    Select template
-                  </NativeSelectOption>
-                  {templates.map((item) => (
-                    <NativeSelectOption key={item.id} value={item.id}>
-                      {item.name}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              </Label>
-            )}
-            <Label>
-              Topic
+    <Card
+      size="sm"
+      className="mt-4 min-w-0"
+      aria-labelledby="publish-title"
+      role="region"
+    >
+      <CardHeader>
+        <CardTitle id="publish-title" role="heading" aria-level={2}>
+          Publish
+        </CardTitle>
+        <CardDescription className="wrap-anywhere">
+          <Badge variant="outline" className="max-w-full whitespace-normal">
+            {profileName}
+          </Badge>
+        </CardDescription>
+      </CardHeader>
+      <form
+        className="form-stack min-w-0"
+        action={submit}
+        onReset={(event) => event.preventDefault()}
+      >
+        <CardContent className="form-stack min-w-0">
+          <FieldGroup className="gap-4">
+            <Field>
+              <FieldLabel htmlFor="publish-topic">Topic</FieldLabel>
               <Input
+                id="publish-topic"
                 required
-                value={activeTopic}
-                className="mono"
-                onChange={(event) => updateDraft({ topic: event.target.value })}
+                value={topic}
+                className="font-mono"
+                placeholder="Select a topic or enter its path"
+                onChange={(event) => onTopicChange(event.target.value)}
               />
-            </Label>
-            <Label>
-              Payload encoding
-              <NativeSelect
-                value={draft.encoding}
-                onChange={(event) =>
-                  updateDraft({
-                    encoding: event.target.value as Draft["encoding"],
-                  })
-                }
-              >
-                <NativeSelectOption value="utf8">Text</NativeSelectOption>
-                <NativeSelectOption value="json">JSON</NativeSelectOption>
-                <NativeSelectOption value="hex">Hex</NativeSelectOption>
-                <NativeSelectOption value="base64">Base64</NativeSelectOption>
-              </NativeSelect>
-            </Label>
-            <Label>
-              Payload
-              <Textarea
-                rows={7}
-                className="mono"
-                value={draft.payload}
-                onChange={(event) =>
-                  updateDraft({ payload: event.target.value })
-                }
-              />
-            </Label>
-            <FieldGroup className="field-grid">
-              <div>
-                <p id="publish-qos">QoS</p>
-                <ToggleGroup
-                  aria-labelledby="publish-qos"
-                  variant="outline"
-                  spacing={0}
-                  value={[String(draft.qos)]}
-                  onValueChange={(values) => {
-                    const next = values[0]
-                    if (next === "0" || next === "1" || next === "2")
-                      updateDraft({ qos: Number(next) as Draft["qos"] })
+            </Field>
+            <FieldGroup className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(11rem,16rem)]">
+              <FieldSet className="min-w-0">
+                <FieldLegend variant="label">Payload encoding</FieldLegend>
+                <RadioGroup
+                  aria-label="Payload encoding"
+                  className="flex flex-wrap items-center gap-2"
+                  value={draft.encoding}
+                  onValueChange={(encoding) => {
+                    if (
+                      typeof encoding !== "string" ||
+                      !Object.hasOwn(encodings, encoding)
+                    )
+                      return
+                    updateDraft({ encoding: encoding as Draft["encoding"] })
+                    setPayloadError("")
+                    setView("raw")
                   }}
                 >
-                  <ToggleGroupItem value="0">0</ToggleGroupItem>
-                  <ToggleGroupItem value="1">1</ToggleGroupItem>
-                  <ToggleGroupItem value="2">2</ToggleGroupItem>
-                </ToggleGroup>
-              </div>
+                  {Object.entries(encodings).map(([value, label]) => (
+                    <Field
+                      key={value}
+                      orientation="horizontal"
+                      className="w-fit gap-2"
+                    >
+                      <FieldLabel className="flex! min-h-8 cursor-pointer items-center rounded-lg border border-border px-2.5">
+                        <RadioGroupItem value={value} />
+                        {label}
+                      </FieldLabel>
+                    </Field>
+                  ))}
+                </RadioGroup>
+              </FieldSet>
+              <Field data-invalid={!validQos} className="gap-2">
+                <FieldLabel htmlFor="publish-qos">QoS</FieldLabel>
+                <Combobox
+                  items={qosLevels}
+                  filter={null}
+                  inputValue={qosInput}
+                  value={validQos ? qosInput : null}
+                  onInputValueChange={(value, details) => {
+                    if (
+                      details.reason === "input-change" ||
+                      details.reason === "input-clear"
+                    )
+                      setQosInput(value)
+                  }}
+                  onValueChange={(value) => {
+                    if (value !== null) setQosInput(value)
+                  }}
+                >
+                  <ComboboxInput
+                    id="publish-qos"
+                    className="w-full"
+                    inputMode="numeric"
+                    placeholder="0, 1, or 2"
+                    aria-invalid={!validQos}
+                    aria-describedby={
+                      !validQos ? "publish-qos-error" : undefined
+                    }
+                  />
+                  <ComboboxContent>
+                    <ComboboxList>
+                      {(level: string) => (
+                        <ComboboxItem key={level} value={level}>
+                          {level}
+                        </ComboboxItem>
+                      )}
+                    </ComboboxList>
+                  </ComboboxContent>
+                </Combobox>
+                {!validQos && (
+                  <FieldError id="publish-qos-error">
+                    Enter or select 0, 1, or 2.
+                  </FieldError>
+                )}
+              </Field>
+            </FieldGroup>
+            <Field data-invalid={Boolean(payloadError)}>
+              <FieldLabel
+                htmlFor={view === "raw" ? "publish-payload" : undefined}
+              >
+                Payload
+              </FieldLabel>
+              <Tabs
+                value={view}
+                onValueChange={(value) => setView(String(value))}
+              >
+                <TabsList aria-label="Payload view">
+                  <TabsTrigger type="button" value="raw">
+                    Raw
+                  </TabsTrigger>
+                  <TabsTrigger
+                    type="button"
+                    value="formatted"
+                    disabled={!canFormat}
+                  >
+                    Formatted
+                  </TabsTrigger>
+                </TabsList>
+                <TabsContent value="raw">
+                  <CodeBlock>
+                    <Textarea
+                      id="publish-payload"
+                      aria-invalid={Boolean(payloadError)}
+                      aria-describedby={
+                        payloadError ? "publish-payload-error" : undefined
+                      }
+                      className="field-sizing-fixed h-40 resize-y rounded-none font-mono leading-relaxed"
+                      spellCheck={false}
+                      value={draft.payload}
+                      onChange={(event) => {
+                        updateDraft({ payload: event.target.value })
+                        setPayloadError("")
+                      }}
+                    />
+                  </CodeBlock>
+                </TabsContent>
+                <TabsContent value="formatted">
+                  {formatted.error ? (
+                    <Alert variant="destructive">
+                      <AlertDescription>
+                        {formatted.error} Switch to Raw to edit.
+                      </AlertDescription>
+                    </Alert>
+                  ) : formatted.preview ? (
+                    <CodeBlock>
+                      <CodeBlockContent
+                        wrap
+                        className="max-h-56"
+                        aria-label="Formatted payload"
+                      >
+                        {formatted.preview}
+                      </CodeBlockContent>
+                    </CodeBlock>
+                  ) : (
+                    <FieldDescription>
+                      Enter a payload in Raw to see its formatted preview.
+                    </FieldDescription>
+                  )}
+                </TabsContent>
+              </Tabs>
+              {payloadError && (
+                <FieldError id="publish-payload-error">
+                  {payloadError}
+                </FieldError>
+              )}
+            </Field>
+            <FieldGroup className="gap-3">
               <Label className="checkbox-field">
                 <Checkbox
                   checked={draft.retain}
@@ -216,73 +401,133 @@ export function Composer({
                 />
                 Retain message
               </Label>
-            </FieldGroup>
-            {draft.retain && draft.payload === "" && (
-              <Label className="checkbox-field">
-                <Checkbox name="confirmClear" />
-                Clear the broker’s retained value for this topic
-              </Label>
-            )}
-            <Collapsible className="form-details">
-              <CollapsibleTrigger
-                render={<Button type="button" variant="ghost" size="sm" />}
-              >
-                MQTT 5 properties
-              </CollapsibleTrigger>
-              <CollapsibleContent className="form-stack">
-                <Label>
-                  Properties as JSON
-                  <Textarea
-                    rows={4}
-                    value={properties}
-                    onChange={(event) => {
-                      updateDraft({})
-                      setProperties(event.target.value)
-                    }}
+              {draft.retain && draft.payload === "" && (
+                <Label className="checkbox-field">
+                  <Checkbox
+                    checked={confirmedClearTopic === topic}
+                    onCheckedChange={(checked) =>
+                      setConfirmedClearTopic(checked ? topic : undefined)
+                    }
                   />
+                  Clear the broker’s retained value for this topic
                 </Label>
-              </CollapsibleContent>
-            </Collapsible>
-            <Alert>
-              {connected ? <CheckCircle2 /> : <AlertCircle />}
-              <AlertTitle>Review summary</AlertTitle>
-              <AlertDescription>
-                {connected
-                  ? `Ready to submit to ${profileName} at QoS ${draft.qos}. Broker acknowledgement and subscriber delivery are separate.`
-                  : "Connect the broker to publish this draft."}
-              </AlertDescription>
-            </Alert>
-            <Label>
-              Template name
-              <Input name="name" maxLength={256} />
-            </Label>
-            <Button
-              type="submit"
-              name="intent"
-              value="template"
-              variant="outline"
-              disabled={pending}
-            >
-              Save template
-            </Button>
-            {templateError && <p role="alert">{templateError}</p>}
-            {result && <p role="status">{result}</p>}
+              )}
+              {templates.length > 0 && (
+                <Label>
+                  Load template
+                  <NativeSelect
+                    defaultValue=""
+                    onChange={async (event) => {
+                      const value = event.target.value
+                      if (!value) return
+                      try {
+                        const loaded = await api<Draft>(
+                          root + "/templates/" + encodeURIComponent(value)
+                        )
+                        onTopicChange(loaded.topic)
+                        setQosInput(String(loaded.qos))
+                        setView("raw")
+                        setPayloadError("")
+                        setDraft({
+                          payload: loaded.payload,
+                          encoding: loaded.encoding,
+                          retain: loaded.retain,
+                        })
+                        setProperties(
+                          loaded.properties
+                            ? JSON.stringify(loaded.properties, null, 2)
+                            : ""
+                        )
+                        setTemplateError("")
+                      } catch (error) {
+                        setTemplateError(errorText(error))
+                      }
+                    }}
+                  >
+                    <NativeSelectOption value="">
+                      Select template
+                    </NativeSelectOption>
+                    {templates.map((item) => (
+                      <NativeSelectOption key={item.id} value={item.id}>
+                        {item.name}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                </Label>
+              )}
+            </FieldGroup>
           </FieldGroup>
-          <SheetFooter>
-            <SheetClose render={<Button variant="outline" />}>
-              Discard
-            </SheetClose>
-            <Button
-              type="submit"
-              name="intent"
-              value="publish"
-              disabled={pending || !connected}
+          <Collapsible className="form-details">
+            <CollapsibleTrigger
+              render={<Button type="button" variant="ghost" size="sm" />}
             >
-              Publish
-            </Button>
-          </SheetFooter>
-        </form>
-      </SheetContent>
-    </Sheet>
+              MQTT 5 properties
+            </CollapsibleTrigger>
+            <CollapsibleContent className="form-stack">
+              <Label>
+                Properties as JSON
+                <Textarea
+                  rows={4}
+                  value={properties}
+                  onChange={(event) => setProperties(event.target.value)}
+                />
+              </Label>
+            </CollapsibleContent>
+          </Collapsible>
+          <Collapsible className="form-details">
+            <CollapsibleTrigger
+              render={<Button type="button" variant="ghost" size="sm" />}
+            >
+              Save as template
+            </CollapsibleTrigger>
+            <CollapsibleContent className="form-stack">
+              <Label>
+                Template name
+                <Input name="name" maxLength={256} />
+              </Label>
+              <Button
+                type="submit"
+                name="intent"
+                value="template"
+                variant="outline"
+                disabled={pending}
+              >
+                Save template
+              </Button>
+            </CollapsibleContent>
+          </Collapsible>
+          {templateError && (
+            <Alert variant="destructive">
+              <AlertDescription>{templateError}</AlertDescription>
+            </Alert>
+          )}
+          {result && (
+            <Alert variant="destructive">
+              <AlertDescription>{result}</AlertDescription>
+            </Alert>
+          )}
+          {!connected && (
+            <FieldDescription>
+              Connect the broker to publish this draft.
+            </FieldDescription>
+          )}
+        </CardContent>
+        <CardFooter className="justify-end border-t border-border">
+          <Button
+            type="submit"
+            name="intent"
+            value="publish"
+            disabled={pending || !connected || !validQos}
+          >
+            {pending ? (
+              <Spinner data-icon="inline-start" />
+            ) : (
+              <Send data-icon="inline-start" />
+            )}
+            Publish
+          </Button>
+        </CardFooter>
+      </form>
+    </Card>
   )
 }

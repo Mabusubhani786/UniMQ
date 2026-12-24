@@ -4,7 +4,8 @@ import { Play, Square } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import { api, errorText } from "./api"
+import { liveExportFilename } from "@/lib/live-export-filename"
+import { actionFailure, actionSuccess, api } from "./api"
 
 type SaveWindow = Window & {
   showSaveFilePicker?: (options: {
@@ -15,14 +16,17 @@ type SaveWindow = Window & {
 export function LiveExport({
   root,
   connected,
+  connectionName,
+  topic,
 }: {
   root: string
   connected: boolean
+  connectionName: string
+  topic?: string
 }) {
   const [state, setState] = useState<
     "idle" | "starting" | "recording" | "stopping"
   >("idle")
-  const [status, setStatus] = useState("")
   const [failure, setFailure] = useState("")
   const capture = useRef<{ id: string; controller: AbortController }>(null)
 
@@ -34,9 +38,8 @@ export function LiveExport({
     const controller = new AbortController()
     capture.current = { id, controller }
     setState("starting")
-    setStatus("")
     setFailure("")
-    const name = `unimq-live-${new Date().toISOString().replaceAll(":", "-")}.json`
+    const name = liveExportFilename(connectionName, topic)
     let writer: FileSystemWritableFileStream | undefined
     try {
       const fileWindow = window as SaveWindow
@@ -91,14 +94,16 @@ export function LiveExport({
         link.click()
         setTimeout(() => URL.revokeObjectURL(url), 5000)
       }
-      setStatus("Live export saved")
+      actionSuccess(
+        writer ? "Live export saved" : "Live export download started"
+      )
     } catch (error) {
       await writer?.abort().catch(() => {})
       if (
         !controller.signal.aborted &&
         !(error instanceof DOMException && error.name === "AbortError")
       )
-        setFailure(errorText(error))
+        setFailure(actionFailure("Live export failed", error))
     } finally {
       controller.abort()
       capture.current = null
@@ -116,7 +121,7 @@ export function LiveExport({
     } catch (error) {
       if (capture.current === active) {
         setState("recording")
-        setFailure(errorText(error))
+        setFailure(actionFailure("Live export failed", error))
       }
     }
   }
@@ -135,10 +140,10 @@ export function LiveExport({
             <Spinner
               data-icon="inline-start"
               aria-hidden="true"
-              className="motion-reduce:animate-none"
+              className="size-3 motion-reduce:animate-none"
             />
           ) : (
-            <Play data-icon="inline-start" />
+            <Play data-icon="inline-start" className="size-3" />
           )}
           {state === "starting" ? "Starting export…" : "Start export"}
         </Button>
@@ -162,12 +167,9 @@ export function LiveExport({
           {state === "stopping" ? "Saving export…" : "Stop export"}
         </Button>
       )}
-      {(failure || status) && (
-        <p
-          className={`max-w-56 text-xs ${failure ? "text-destructive" : "text-muted-foreground"}`}
-          role={failure ? "alert" : "status"}
-        >
-          {failure || status}
+      {failure && (
+        <p className="max-w-56 text-xs text-destructive" role="alert">
+          {failure}
         </p>
       )}
     </div>

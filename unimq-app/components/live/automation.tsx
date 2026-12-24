@@ -9,6 +9,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { PasswordInput } from "@/components/ui/password-input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { useActionState, useId, useState, type ComponentProps } from "react"
 import { useRouter } from "next/navigation"
@@ -17,7 +18,7 @@ import type { embeddedStatus } from "@/server/workbench/embedded-broker"
 import type { listProfiles } from "@/server/workbench/profiles"
 import type { queueHead, routingState } from "@/server/workbench/routing"
 import type { scheduledState } from "@/server/workbench/scheduler"
-import { api, errorText } from "./api"
+import { actionFailure, actionSuccess, api } from "./api"
 
 type AutomationSettingsProps = Readonly<{
   profiles: ReturnType<typeof listProfiles>
@@ -28,13 +29,18 @@ type AutomationSettingsProps = Readonly<{
 
 function TextField({
   label,
+  type,
   ...props
 }: Readonly<ComponentProps<typeof Input> & { label: string }>) {
   const id = useId()
   return (
     <Field>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Input id={id} {...props} />
+      {type === "password" ? (
+        <PasswordInput id={id} {...props} />
+      ) : (
+        <Input id={id} type={type} {...props} />
+      )}
     </Field>
   )
 }
@@ -118,11 +124,11 @@ export function AutomationSettings({
             return record ? "" : "Queue is empty"
           }
           case "acknowledge":
-            if (entry)
-              await api(
-                `/routing/queues/${entry.queueId}/head/${entry.record.id}`,
-                { method: "DELETE" }
-              )
+            if (!entry) return "Select a queue entry first"
+            await api(
+              `/routing/queues/${entry.queueId}/head/${entry.record.id}`,
+              { method: "DELETE" }
+            )
             setEntry(undefined)
             break
           case "scheduler-toggle":
@@ -143,10 +149,27 @@ export function AutomationSettings({
             await api(`/scheduler/jobs/${value("jobId")}`, { method: "DELETE" })
             break
         }
+        const confirmation: Record<string, string> = {
+          "broker-start": "Local MQTT broker started",
+          "broker-stop": "Local MQTT broker stopped",
+          "routing-toggle": routing.enabled
+            ? "Routing disabled"
+            : "Routing enabled",
+          "create-queue": "Queue created",
+          "save-rule": "Routing rule saved",
+          acknowledge: "Queue entry acknowledged",
+          "scheduler-toggle": scheduler.enabled
+            ? "Scheduler disabled"
+            : "Scheduler enabled",
+          schedule: "Publish scheduled",
+          cancel: "Scheduled publish canceled",
+        }
+        const title = confirmation[operation]
+        if (title) actionSuccess(title)
         router.refresh()
         return ""
       } catch (error) {
-        return errorText(error)
+        return actionFailure("Automation action failed", error)
       }
     },
     ""
@@ -413,7 +436,10 @@ export function AutomationSettings({
                 Payload (Base64)
               </CollapsibleTrigger>
               <CollapsibleContent>
-                <CodeBlockContent className="payload-raw">
+                <CodeBlockContent
+                  className="max-h-[45vh]"
+                  aria-label="Base64 payload"
+                >
                   {entry.record.base64}
                 </CodeBlockContent>
               </CollapsibleContent>

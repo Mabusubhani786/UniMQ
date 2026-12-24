@@ -114,7 +114,7 @@ export const publication = z.strictObject({
   requestId: id,
   topic,
   payload: z.string().max(payloadLimit * 2),
-  encoding: z.enum(["utf8", "json", "hex", "base64"]).default("utf8"),
+  encoding: z.enum(["utf8", "json", "xml", "hex", "base64"]).default("utf8"),
   qos: qos.default(0),
   retain: z.boolean().default(false),
   properties: mqtt5Properties.optional(),
@@ -156,7 +156,10 @@ export function payloadBytes(
     throw new ApiError(400, "Invalid hex payload")
   if (encoding === "base64" && !z.base64().safeParse(payload).success)
     throw new ApiError(400, "Invalid Base64 payload")
-  const bytes = Buffer.from(payload, encoding === "json" ? "utf8" : encoding)
+  const bytes = Buffer.from(
+    payload,
+    encoding === "json" || encoding === "xml" ? "utf8" : encoding
+  )
   if (bytes.length > payloadLimit)
     throw new ApiError(413, "Payload exceeds 4 MiB")
   return bytes

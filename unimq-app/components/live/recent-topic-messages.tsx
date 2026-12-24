@@ -19,15 +19,17 @@ import {
 import { Empty } from "@/components/workbench/ui"
 import { formatJsonPayload } from "@/lib/format-json-payload"
 import type { workspaceLive } from "@/server/workbench/broker"
+import { PanelInfo } from "./panel-info"
 import { PayloadTree } from "./payload-tree"
+import { actionFailure, actionSuccess } from "./api"
+import { ScrollArea } from "@/components/ui/scroll-area"
 
 type TopicSelection = NonNullable<ReturnType<typeof workspaceLive>["selected"]>
 
 function SelectedMessage({ message }: { message: TopicSelection }) {
   const { payload, sequence, truncated } = message
-  const [copyStatus, setCopyStatus] = useState("")
   const [filter, setFilter] = useState("")
-  const jsonPane = useRef<HTMLPreElement>(null)
+  const jsonPane = useRef<HTMLDivElement>(null)
   const treePane = useRef<HTMLDivElement>(null)
   const preview = payload.text ?? payload.hex ?? ""
   const query = filter.trim().toLowerCase()
@@ -79,6 +81,7 @@ function SelectedMessage({ message }: { message: TopicSelection }) {
     link.href = url
     link.download = `mqtt-message-${sequence}${truncated ? "-preview" : ""}.${format}`
     link.click()
+    actionSuccess("Payload download started")
     setTimeout(() => URL.revokeObjectURL(url), 5000)
   }
 
@@ -109,16 +112,6 @@ function SelectedMessage({ message }: { message: TopicSelection }) {
             placeholder="Filter payload"
             value={filter}
             onValueChange={setFilter}
-            collapsedWidth={164}
-            expandedWidth={208}
-            expandedOffset={38}
-            classNames={{
-              filterWrap: "h-8",
-              buttonRow: "h-8",
-              trigger: "h-8 px-3",
-              bubble: "size-8",
-              bubbleSurface: "size-8",
-            }}
           />
         )}
       </div>
@@ -133,8 +126,8 @@ function SelectedMessage({ message }: { message: TopicSelection }) {
               className="min-h-0 flex-1 bg-(--payload-surface) text-[color:var(--payload-ink)]"
             >
               <CodeBlockContent
-                ref={jsonPane}
-                className="flex-1 overscroll-contain [&>code]:wrap-anywhere"
+                scrollRef={jsonPane}
+                className="flex-1"
                 wrap
                 aria-label={
                   format === "json" ? "Raw JSON payload" : "Raw payload"
@@ -142,7 +135,7 @@ function SelectedMessage({ message }: { message: TopicSelection }) {
               >
                 {lines
                   ? lines.map(({ line, match }, index) => (
-                    <span className="min-w-0" key={index}>
+                      <span className="min-w-0" key={index}>
                         {match ? (
                           <mark
                             data-payload-match
@@ -172,12 +165,15 @@ function SelectedMessage({ message }: { message: TopicSelection }) {
           <h3 id="selected-payload-tree-title" className="text-xs font-medium">
             JSON tree
           </h3>
-          <div
-            ref={treePane}
-            role="region"
-            aria-labelledby="selected-payload-tree-title"
-            tabIndex={0}
-            className="min-h-0 flex-1 overflow-auto overscroll-contain rounded-xl bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
+          <ScrollArea
+            horizontal
+            className="flex-1 rounded-xl bg-muted/50"
+            viewportProps={{
+              ref: treePane,
+              role: "region",
+              className: "overscroll-contain",
+              "aria-labelledby": "selected-payload-tree-title",
+            }}
           >
             {message.tree ? (
               <PayloadTree tree={message.tree} query={query} />
@@ -188,13 +184,10 @@ function SelectedMessage({ message }: { message: TopicSelection }) {
                   : "A tree is available for valid JSON payloads."}
               </p>
             )}
-          </div>
+          </ScrollArea>
         </section>
       </div>
       <SheetFooter className="shrink-0 border-t p-4">
-        <p className="text-xs text-muted-foreground empty:hidden" role="status">
-          {copyStatus}
-        </p>
         <div className="flex flex-wrap justify-end gap-2">
           <Button
             type="button"
@@ -202,9 +195,9 @@ function SelectedMessage({ message }: { message: TopicSelection }) {
             onClick={async () => {
               try {
                 await navigator.clipboard.writeText(preview)
-                setCopyStatus("Copied")
-              } catch {
-                setCopyStatus("Clipboard access failed")
+                actionSuccess("Copied to clipboard")
+              } catch (error) {
+                actionFailure("Couldn’t copy to clipboard", error)
               }
             }}
           >
@@ -225,11 +218,13 @@ export function RecentTopicMessages({
   topic,
   message,
   selectedSequence,
+  selectionPaused = false,
   onSelect,
 }: {
   topic: TopicSelection | null
   message: TopicSelection | null
   selectedSequence?: number
+  selectionPaused?: boolean
   onSelect: (sequence: number | undefined) => void
 }) {
   const triggerPrefix = useId()
@@ -256,70 +251,99 @@ export function RecentTopicMessages({
       }}
     >
       <Card
-        className="min-w-0"
+        className="live-workbench-pane min-w-0"
+        size="sm"
         role="region"
         aria-labelledby="live-messages-title"
       >
-        <CardHeader className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle id="live-messages-title" role="heading" aria-level={2}>
-            Latest 20 messages
-          </CardTitle>
+        <CardHeader className="grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-0">
+          <div className="flex items-center gap-1">
+            <CardTitle id="live-messages-title" role="heading" aria-level={2}>
+              History
+            </CardTitle>
+            <PanelInfo title="Message history">
+              Shows up to 20 messages for the selected topic on this connection,
+              newest first. Rows show receipt time, QoS, and a payload preview.
+              Open a row to see the captured payload, message size, and retained
+              status.
+            </PanelInfo>
+          </div>
           {topic && (
             <GooeyInput
-              placeholder="Filter messages"
+              placeholder="Filter history"
+              className="min-w-0 justify-end"
+              classNames={{
+                filterWrap: "min-w-0 max-w-full",
+                buttonRow: "min-w-0",
+                trigger: "px-2",
+              }}
+              collapsedWidth={112}
+              expandedWidth={104}
+              expandedOffset={32}
               value={filter}
               onValueChange={setFilter}
-              collapsedWidth={164}
-              expandedWidth={150}
-              expandedOffset={44}
             />
           )}
+          <p className="col-span-2 text-xs text-muted-foreground">
+            Latest 20 messages
+          </p>
         </CardHeader>
-        <CardContent className="grid min-w-0 gap-2">
+        <CardContent className="live-workbench-pane-content">
           {!topic ? (
             <Empty title="Select a topic">
               Recent messages are kept for the active connection.
             </Empty>
           ) : matches?.length ? (
-            <div
-              role="group"
-              aria-label="Recent topic messages"
-              className="@container grid max-h-[36vh] gap-1 overflow-auto"
+            <ScrollArea
+              className="live-workbench-scroll @container"
+              viewportProps={{
+                role: "region",
+                "aria-label": "Topic message history",
+              }}
             >
-              {matches.map((record) => (
-                <SheetTrigger
-                  key={record.sequence}
-                  id={`${triggerPrefix}-${record.sequence}`}
-                  render={
-                    <Button
-                      type="button"
-                      variant={
-                        record.sequence === selectedSequence
-                          ? "secondary"
-                          : "ghost"
-                      }
-                      className="grid h-auto w-full min-w-0 grid-cols-[auto_1fr] justify-items-start gap-x-2 gap-y-1 py-2 text-left @min-[22rem]:flex @min-[22rem]:justify-start"
-                    />
-                  }
-                  onClick={() => onSelect(record.sequence)}
-                >
-                  <time
-                    className="font-mono text-xs tabular-nums"
-                    dateTime={new Date(record.receivedAt).toISOString()}
+              <div className="grid grid-cols-1 gap-1">
+                {matches.map((record) => (
+                  <SheetTrigger
+                    key={record.sequence}
+                    id={`${triggerPrefix}-${record.sequence}`}
+                    disabled={selectionPaused}
+                    render={
+                      <Button
+                        type="button"
+                        variant={
+                          record.sequence === selectedSequence
+                            ? "secondary"
+                            : "ghost"
+                        }
+                        className="grid h-auto w-full min-w-0 grid-cols-[auto_1fr] justify-items-start gap-x-2 gap-y-1 py-2 text-left @min-[22rem]:flex @min-[22rem]:justify-start"
+                      />
+                    }
+                    onClick={() => onSelect(record.sequence)}
                   >
-                    {record.time}
-                  </time>
-                  <Badge variant="outline">QoS {record.qos}</Badge>
-                  <span className="col-span-2 max-w-full min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
-                    {record.summary ||
-                      (record.size ? `${record.size} bytes` : "Empty payload")}
-                  </span>
-                </SheetTrigger>
-              ))}
-            </div>
-          ) : (
+                    <time
+                      className="font-mono text-xs tabular-nums"
+                      dateTime={new Date(record.receivedAt).toISOString()}
+                    >
+                      {record.time}
+                    </time>
+                    <Badge variant="outline">QoS {record.qos}</Badge>
+                    <span className="col-span-2 max-w-full min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
+                      {record.summary ||
+                        (record.size
+                          ? `${record.size} bytes`
+                          : "Empty payload")}
+                    </span>
+                  </SheetTrigger>
+                ))}
+              </div>
+            </ScrollArea>
+          ) : messages?.length ? (
             <Empty title="No matching messages">
               Clear or change the message filter.
+            </Empty>
+          ) : (
+            <Empty title="No messages yet">
+              Messages for this topic will appear here as they arrive.
             </Empty>
           )}
         </CardContent>

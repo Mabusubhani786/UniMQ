@@ -48,7 +48,7 @@ function SearchIcon({ layoutId }: { layoutId?: string }) {
       strokeLinecap="round"
       strokeLinejoin="round"
       strokeWidth={2}
-      className="size-4 shrink-0"
+      className="size-3.5 shrink-0"
     >
       <circle cx="11" cy="11" r="8" />
       <path d="m21 21-4.3-4.3" />
@@ -79,6 +79,7 @@ export interface GooeyInputClassNames {
 
 export interface GooeyInputProps {
   placeholder?: string
+  iconOnly?: boolean
   inputId?: string
   className?: string
   classNames?: GooeyInputClassNames
@@ -99,13 +100,14 @@ export interface GooeyInputProps {
 
 export function GooeyInput({
   placeholder = "Type to search...",
+  iconOnly = false,
   inputId,
   className,
   classNames,
-  collapsedWidth = 115,
-  expandedWidth = 200,
-  expandedOffset = 50,
-  gooeyBlur = 5,
+  collapsedWidth = 144,
+  expandedWidth = 152,
+  expandedOffset = 34,
+  gooeyBlur = 4,
   value: valueProp,
   defaultValue = "",
   onValueChange,
@@ -194,14 +196,14 @@ export function GooeyInput({
 
       <div
         className={cn(
-          "relative flex h-10 items-center justify-center",
+          "relative flex h-7 items-center justify-center",
           classNames?.filterWrap
         )}
         style={{ filter: `url(#${filterId})` }}
       >
         <motion.div
           className={cn(
-            "flex h-10 items-center justify-center",
+            "flex h-7 items-center justify-center",
             classNames?.buttonRow
           )}
           variants={buttonVariants}
@@ -213,12 +215,13 @@ export function GooeyInput({
             <motion.div
               layoutId={reduceMotion ? undefined : inputLayoutId}
               className={cn(
-                "flex h-10 w-full items-center rounded-full px-4",
+                "flex h-7 w-full items-center rounded-full px-3",
                 surfaceClass,
                 classNames?.trigger
               )}
             >
               <Input
+                data-slot="gooey-input-control"
                 id={inputId}
                 ref={inputRef}
                 type="search"
@@ -230,6 +233,7 @@ export function GooeyInput({
                 onBlur={handleBlur}
                 onKeyDown={(event) => {
                   if (event.key === "Escape") {
+                    event.preventDefault()
                     event.stopPropagation()
                     setExpanded(false)
                     requestAnimationFrame(() => triggerRef.current?.focus())
@@ -238,7 +242,7 @@ export function GooeyInput({
                 disabled={disabled}
                 placeholder={placeholder}
                 className={cn(
-                  "h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-sm text-background outline-none placeholder:text-background/50 focus-visible:ring-0 dark:bg-transparent dark:placeholder:text-background/45",
+                  "h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-base text-background outline-none placeholder:text-background/50 focus-visible:ring-0 md:text-xs dark:bg-transparent dark:placeholder:text-background/45",
                   classNames?.input
                 )}
               />
@@ -250,20 +254,22 @@ export function GooeyInput({
               disabled={disabled}
               onClick={handleExpand}
               className={cn(
-                "flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-full px-4 text-sm font-medium transition-[color,box-shadow] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50",
+                "flex h-7 w-full cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium transition-[color,box-shadow] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50",
                 surfaceClass,
                 classNames?.trigger
               )}
             >
               <SearchIcon layoutId={reduceMotion ? undefined : iconLayoutId} />
-              <span className="truncate">{placeholder}</span>
+              <span className={iconOnly ? "sr-only" : "truncate"}>
+                {placeholder}
+              </span>
             </Button>
           )}
         </motion.div>
 
         <motion.div
           className={cn(
-            "absolute top-1/2 left-0 flex size-10 -translate-y-1/2 items-center justify-center",
+            "absolute top-1/2 left-0 flex size-7 -translate-y-1/2 items-center justify-center",
             classNames?.bubble
           )}
           variants={iconBubbleVariants}
@@ -273,7 +279,7 @@ export function GooeyInput({
         >
           <div
             className={cn(
-              "flex size-10 items-center justify-center rounded-full",
+              "flex size-7 items-center justify-center rounded-full",
               surfaceClass,
               classNames?.bubbleSurface
             )}

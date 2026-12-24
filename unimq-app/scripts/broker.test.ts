@@ -197,6 +197,40 @@ test(
           Buffer.from(inspected.selected.payload.base64, "base64"),
           emitted
         )
+        const xmlTopic = `${namespace}/data/xml`
+        const xmlPayload = "<reading>23</reading>"
+        const xml = await json(`${b}/publishes`, 202, "POST", {
+          requestId: randomUUID(),
+          topic: xmlTopic,
+          qos: 2,
+          retain: true,
+          payload: xmlPayload,
+          encoding: "xml",
+        })
+        assert.equal(xml.state, "acknowledged")
+        let xmlObservation
+        for (let i = 0; i < 50 && !xmlObservation; i++) {
+          const snapshot = await json(`${b}/live`, 200)
+          xmlObservation = snapshot.topics.find(
+            (row: { topic: string }) => row.topic === xmlTopic
+          )
+          if (!xmlObservation) await delay(20)
+        }
+        assert.ok(xmlObservation)
+        const inspectedXml = await json(
+          `${b}/live?selected=${xmlObservation.id}`,
+          200
+        )
+        assert.equal(inspectedXml.selected.payload.text, xmlPayload)
+        const retainedXml = once(peer, "message")
+        await peer.subscribeAsync(xmlTopic, { qos: 2 })
+        const [retainedTopic, retainedPayload, retainedPacket] =
+          await retainedXml
+        assert.equal(retainedTopic, xmlTopic)
+        assert.equal(retainedPayload.toString(), xmlPayload)
+        assert.equal(retainedPacket.retain, true)
+        await peer.unsubscribeAsync(xmlTopic)
+        await peer.publishAsync(xmlTopic, "", { qos: 2, retain: true })
         assert.deepEqual((await json(`${a}/live`, 200)).topics, [])
         for (const retired of [
           `${b}/history`,
@@ -424,6 +458,29 @@ test(
             allowPlaintext: true,
           })
           assert.equal(reopened.state, "connected")
+          await json(`${path}/connection`, 200, "DELETE")
+          const candidate = await json(`${path}/connect`, 200, "POST", {
+            allowPlaintext: true,
+            password: "fixture-password",
+            rememberPassword: true,
+          })
+          assert.equal(candidate.state, "connected")
+          const savedAgain = await json(path, 200)
+          assert.equal(savedAgain.hasSavedPassword, true)
+          assert.equal(savedAgain.revision, connected.profile.revision + 1)
+          assert.equal(
+            JSON.stringify(savedAgain).includes("fixture-password"),
+            false
+          )
+          await json(`${path}/connection`, 200, "DELETE")
+          assert.equal(
+            (
+              await json(`${path}/connect`, 200, "POST", {
+                allowPlaintext: true,
+              })
+            ).state,
+            "connected"
+          )
           const liveFilter = `${namespace}/workspace/#`
           const liveTopic = `${namespace}/workspace/value`
           const retained = '{"value":9007199254740993}'
@@ -489,7 +546,16 @@ test(
             1
           )
           assert.equal(live.selected.payload.text, "updated")
+          const sequenceBeforeBurst = live.sequence
+          const generationBeforeBurst = live.generationId
           const liveUrl = `${path}/live?selected=${live.selected.id}`
+          const pausedUrl = `${liveUrl}&bufferAfter=${sequenceBeforeBurst}`
+          const pausedBeforeBurst = await json(pausedUrl, 200)
+          assert.ok(pausedBeforeBurst.bufferUsage > 0)
+          assert.deepEqual(pausedBeforeBurst.pausedBuffer, {
+            after: sequenceBeforeBurst,
+            percent: 0,
+          })
           const exportPath = `${path}/live/exports/${randomUUID()}`
           const capture = await request(exportPath, "POST")
           assert.equal(capture.status, 200)
@@ -510,6 +576,16 @@ test(
             await delay(20)
           }
           assert.equal(live.selected.recent.length, 20)
+          assert.equal(live.generationId, generationBeforeBurst)
+          assert.equal(live.sequence - sequenceBeforeBurst, 25)
+          assert.ok(live.bufferUsage > 0 && live.bufferUsage <= 100)
+          const pausedAfterBurst = await json(pausedUrl, 200)
+          assert.equal(pausedAfterBurst.pausedBuffer.after, sequenceBeforeBurst)
+          assert.ok(pausedAfterBurst.pausedBuffer.percent > 0)
+          assert.ok(
+            pausedAfterBurst.pausedBuffer.percent <=
+              pausedAfterBurst.bufferUsage
+          )
           assert.equal(live.selected.recent.at(-1).summary, '{"value":4}')
           const earlier = await json(
             `${liveUrl}&message=${live.selected.recent.at(-1).sequence}`,
@@ -556,6 +632,9 @@ test(
           )
           assert.deepEqual(await json(`${path}/live`, 200), {
             connected: false,
+            generationId: null,
+            sequence: 0,
+            bufferUsage: 0,
             canStart: false,
             started: false,
             filters: [],

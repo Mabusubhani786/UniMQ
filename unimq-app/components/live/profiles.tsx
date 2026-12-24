@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/collapsible"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { PasswordInput } from "@/components/ui/password-input"
 import {
   Field,
   FieldDescription,
@@ -23,9 +24,9 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useActionState, useState } from "react"
+import { useActionState, useId, useState } from "react"
 import { GlassDialog, Status } from "@/components/workbench/ui"
-import { api, errorText } from "./api"
+import { actionFailure, actionSuccess, api } from "./api"
 import type { Profile } from "./types"
 
 async function fileText(value: FormDataEntryValue | null) {
@@ -68,19 +69,31 @@ export function CredentialFields({
   includePassword?: boolean
   hasSavedPassword?: boolean
 }) {
+  const id = useId()
+  const [replacePassword, setReplacePassword] = useState(false)
   return (
     <FieldGroup>
-      {includePassword && (
+      {includePassword && hasSavedPassword && !replacePassword && (
+        <Field orientation="horizontal">
+          <FieldDescription>Using the saved password.</FieldDescription>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setReplacePassword(true)}
+          >
+            Change password
+          </Button>
+        </Field>
+      )}
+      {includePassword && (!hasSavedPassword || replacePassword) && (
         <Field>
-          <FieldLabel>
-            Password
-            <Input
-              name="password"
-              type="password"
-              autoComplete="off"
-              placeholder={hasSavedPassword ? "Saved password" : undefined}
-            />
-          </FieldLabel>
+          <FieldLabel htmlFor={`${id}-password`}>Password</FieldLabel>
+          <PasswordInput
+            id={`${id}-password`}
+            name="password"
+            autoComplete="off"
+          />
         </Field>
       )}
       {!secure && (
@@ -119,10 +132,13 @@ export function CredentialFields({
                 </FieldLabel>
               </Field>
               <Field>
-                <FieldLabel>
-                  Passphrase{" "}
-                  <Input name="passphrase" type="password" autoComplete="off" />
-                </FieldLabel>
+                <FieldLabel htmlFor={`${id}-passphrase`}>Passphrase</FieldLabel>
+                <PasswordInput
+                  id={`${id}-passphrase`}
+                  name="passphrase"
+                  secretLabel="passphrase"
+                  autoComplete="off"
+                />
               </Field>
             </FieldGroup>
           </CollapsibleContent>
@@ -206,8 +222,12 @@ export function ProfileForm({
             const { id, revision } = result.profile
             setSavedTarget({ id, revision })
             router.refresh()
-            return result.error
+            return actionFailure(
+              "Profile saved. MQTT connection failed",
+              result.error
+            )
           }
+          actionSuccess("MQTT connected", name)
           onSaved?.()
           router.push(`/workbench/${result.profile.id}`)
           router.refresh()
@@ -228,12 +248,13 @@ export function ProfileForm({
             ),
           }
         )
+        actionSuccess("Broker profile saved", name)
         onSaved?.()
         router.push(`/connections/${saved.id}`)
         router.refresh()
         return ""
       } catch (error) {
-        return errorText(error)
+        return actionFailure("Couldn’t save broker profile", error)
       }
     },
     ""
@@ -325,10 +346,9 @@ export function ProfileForm({
         </Field>
         <Field>
           <FieldLabel htmlFor="broker-password">Password</FieldLabel>
-          <Input
+          <PasswordInput
             id="broker-password"
             name="password"
-            type="password"
             autoComplete="off"
             value={password}
             placeholder={
@@ -463,11 +483,12 @@ export function WorkspaceControls({
         await api(`/workspaces/${encodeURIComponent(String(id))}/open`, {
           method: "POST",
         })
+        actionSuccess("Workspace opened")
         setCreating(false)
         router.refresh()
         return ""
       } catch (error) {
-        return errorText(error)
+        return actionFailure("Couldn’t open workspace", error)
       }
     },
     ""
@@ -535,10 +556,11 @@ export function ProfileRowAction({ profile }: Readonly<{ profile: Profile }>) {
   const [error, disconnect, pending] = useActionState(async () => {
     try {
       await api(`/profiles/${profile.id}/connection`, { method: "DELETE" })
+      actionSuccess("MQTT disconnected", profile.name)
       router.refresh()
       return ""
     } catch (error) {
-      return errorText(error)
+      return actionFailure("Couldn’t disconnect MQTT", error)
     }
   }, "")
   if (profile.connection.state === "disconnected")
@@ -579,31 +601,46 @@ export function ProfileConnection({
     connection.state === "connecting" || connection.state === "reconnecting"
   const [result, submit, pending] = useActionState(
     async (_: string, fields: FormData) => {
+      const operation = fields.get("operation")
       try {
-        const operation = fields.get("operation")
         const path = `/profiles/${profile.id}`
         if (operation === "duplicate") {
           const copy = await api<Profile>(path + "/duplicate", {
             method: "POST",
           })
+          actionSuccess("Broker profile duplicated", copy.name)
           router.push(`/connections/${copy.id}`)
         } else if (operation === "archive") {
           await api(path, { method: "DELETE" })
+          actionSuccess("Broker profile archived", profile.name)
           router.push("/connections")
         } else if (operation === "disconnect") {
           await api(path + "/connection", { method: "DELETE" })
+          actionSuccess("MQTT disconnected", profile.name)
         } else {
+          const credentials = await connectionCredentials(fields)
           await api(path + "/connect", {
             method: "POST",
-            body: JSON.stringify(await connectionCredentials(fields)),
+            body: JSON.stringify({
+              ...credentials,
+              rememberPassword: Boolean(credentials.password),
+            }),
           })
+          actionSuccess("MQTT connected", profile.name)
           router.push(`/workbench/${profile.id}`)
         }
         router.refresh()
-        return "Connection updated"
+        return ""
       } catch (error) {
         router.refresh()
-        return errorText(error)
+        return actionFailure(
+          operation === "connect"
+            ? "MQTT connection failed"
+            : operation === "disconnect"
+              ? "Couldn’t disconnect MQTT"
+              : "Broker profile action failed",
+          error
+        )
       }
     },
     ""
@@ -625,6 +662,7 @@ export function ProfileConnection({
       <form className="form-stack" action={submit}>
         {!connected && !waiting && (
           <CredentialFields
+            includePassword={Boolean(profile.username)}
             secure={brokerTransports[profile.transport].secure}
             hasSavedPassword={profile.hasSavedPassword}
           />
@@ -716,9 +754,10 @@ export function ImportProfile() {
         })
         router.push(`/connections/${saved.id}`)
         router.refresh()
-        return "Profile imported"
+        actionSuccess("Broker profile imported", saved.name)
+        return ""
       } catch (error) {
-        return errorText(error)
+        return actionFailure("Couldn’t import broker profile", error)
       }
     },
     ""

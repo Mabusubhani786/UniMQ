@@ -146,6 +146,7 @@ function profileId(c: Context) {
 const liveQuery = z.object({
   selected: id.optional(),
   message: z.coerce.number().int().positive().optional(),
+  bufferAfter: z.coerce.number().int().nonnegative().optional(),
 })
 
 const routes = new Hono()
@@ -351,9 +352,42 @@ export const workbenchRoutes = routes
     return c.body(null, 204)
   })
   .post("/profiles/:profileId/connect", async (c) => {
+    const key = profileId(c)
+    const { rememberPassword, ...auth } = await body(
+      c,
+      credentials.safeExtend({ rememberPassword: z.boolean().optional() })
+    )
+    let revision: number | undefined
+    if (rememberPassword && auth.password !== undefined) {
+      if (connectionStatus(key).state !== "disconnected")
+        throw new ApiError(409, "Disconnect before changing the saved password")
+      const current = withDatabase(
+        (db) => publicProfile(getProfile(db, key)),
+        true
+      )
+      const saved = saveProfile(
+        {
+          name: current.name,
+          host: current.host,
+          port: current.port,
+          transport: current.transport,
+          protocol: current.protocol,
+          websocketPath: current.websocketPath ?? undefined,
+          clientId: current.clientId,
+          username: current.username ?? undefined,
+          reconnect: current.reconnect,
+          persistentSession: current.persistentSession,
+        },
+        { id: key, revision: current.revision },
+        undefined,
+        auth.password
+      )
+      revision = saved.revision
+    }
     const result = await connectProfile(
-      profileId(c),
-      await body(c, credentials)
+      key,
+      auth,
+      revision === undefined ? undefined : { revision }
     )
     try {
       if (result.generationId) startScheduler()
@@ -366,17 +400,17 @@ export const workbenchRoutes = routes
     c.json(await disconnectProfile(profileId(c)))
   )
   .get("/profiles/:profileId/live", (c) => {
-    const { selected, message } = parse(liveQuery, c.req.query())
-    return c.json(workspaceLive(profileId(c), selected, message))
+    const { selected, message, bufferAfter } = parse(liveQuery, c.req.query())
+    return c.json(workspaceLive(profileId(c), selected, message, bufferAfter))
   })
   .get("/profiles/:profileId/live/events", (c) => {
     const key = profileId(c)
-    const { selected, message } = parse(liveQuery, c.req.query())
+    const { selected, message, bufferAfter } = parse(liveQuery, c.req.query())
     withDatabase((db) => getProfile(db, key), true)
     return workbenchEvents(
       c.req.raw.signal,
       ({ profileId }) => profileId === key,
-      () => workspaceLive(key, selected, message)
+      () => workspaceLive(key, selected, message, bufferAfter)
     )
   })
   .post("/profiles/:profileId/live/exports/:exportId", (c) => {

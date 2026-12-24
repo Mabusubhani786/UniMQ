@@ -174,7 +174,7 @@ export function MetadataPreview({
               size="icon"
               aria-label={`Details for ${title}`}
             >
-              <Info />
+              <Info className="size-3" aria-hidden="true" />
             </Button>
           }
         >
@@ -196,7 +196,7 @@ export function Empty({
     <EmptyState className="empty-state">
       <EmptyHeader>
         <EmptyMedia variant="icon">
-          <Info aria-hidden="true" />
+          <Info className="size-3" aria-hidden="true" />
         </EmptyMedia>
         <EmptyTitle>{title}</EmptyTitle>
         <EmptyDescription>{children}</EmptyDescription>

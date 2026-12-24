@@ -1,31 +1,44 @@
 "use client"
 
 import Link from "next/link"
-import { useActionState, useEffect, useRef, useState } from "react"
+import { useRouter } from "next/navigation"
+import {
+  useActionState,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react"
+import { Pause, Play } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   CodeBlock,
   CodeBlockActions,
   CodeBlockContent,
   CodeBlockCopyButton,
+  CodeBlockHeader,
 } from "@/components/ui/code-block"
 import { GooeyInput } from "@/components/ui/gooey-input"
+import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from "@/components/ui/hover-card"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import { TruncatedText } from "@/components/ui/truncated-text"
 import { Empty, ScreenHeader, Status } from "@/components/workbench/ui"
 import { brokerTransports } from "@/lib/broker-endpoint"
 import { formatJsonPayload } from "@/lib/format-json-payload"
+import { initLiveDisplay, updateLiveDisplay } from "@/lib/live-display"
 import type { workspaceLive } from "@/server/workbench/broker"
-import { api, errorText } from "./api"
+import { actionFailure, actionSuccess, api, errorText } from "./api"
 import { Composer } from "./composer"
 import { LiveExport } from "./live-export"
+import { PanelInfo } from "./panel-info"
 import { RecentTopicMessages } from "./recent-topic-messages"
 import { PayloadSchema } from "./payload-schema"
 import { connectionCredentials, CredentialFields } from "./profiles"
@@ -42,32 +55,100 @@ type MessagePreview = Pick<
 function MessagePayload({ message }: { message: MessagePreview }) {
   const { payload, truncated } = message
   const preview = payload.text ?? payload.hex
-  const display = payload.json ? formatJsonPayload(payload.json) : preview
+  const display = useMemo(
+    () => (payload.json ? formatJsonPayload(payload.json) : preview),
+    [payload.json, preview]
+  )
+  const [search, setSearch] = useState("")
+  const viewport = useRef<HTMLDivElement>(null)
+  const query = search.trim().toLowerCase()
+  const lines = useMemo(
+    () =>
+      query
+        ? display?.split("\n").map((line) => ({
+            line,
+            match: line.toLowerCase().includes(query),
+          }))
+        : undefined,
+    [display, query]
+  )
+  const matchCount = lines?.filter(({ match }) => match).length ?? 0
+
+  useEffect(() => {
+    const pane = viewport.current
+    const match = pane?.querySelector("[data-payload-match]")
+    if (pane && match) {
+      pane.scrollTop +=
+        match.getBoundingClientRect().top - pane.getBoundingClientRect().top - 8
+    }
+  }, [query])
 
   return (
     <>
-      {truncated && <p className="muted">This earlier capture is incomplete.</p>}
+      {truncated && (
+        <p className="muted">This earlier capture is incomplete.</p>
+      )}
       {payload.format === "binary" && (
         <p className="muted">Hexadecimal payload</p>
       )}
       {preview ? (
-        <CodeBlock className="bg-(--payload-surface) text-[color:var(--payload-ink)]">
-          <CodeBlockActions>
-            <CodeBlockCopyButton
-              value={preview}
-              aria-label="Copy payload"
-              title="Copy payload"
-            />
-          </CodeBlockActions>
+        <CodeBlock
+          size="sm"
+          className="bg-(--payload-surface) text-[color:var(--payload-ink)]"
+        >
+          <CodeBlockHeader className="justify-end gap-1">
+            <CodeBlockActions className="m-0">
+              <GooeyInput
+                iconOnly
+                placeholder="Search payload"
+                collapsedWidth={28}
+                expandedWidth={112}
+                expandedOffset={32}
+                value={search}
+                onValueChange={setSearch}
+                classNames={{ trigger: "px-2" }}
+              />
+              <CodeBlockCopyButton
+                value={preview}
+                size="icon-sm"
+                aria-label="Copy payload"
+                title="Copy payload"
+              />
+            </CodeBlockActions>
+          </CodeBlockHeader>
           <CodeBlockContent
             wrap
+            scrollRef={viewport}
             aria-label={
               payload.format === "json" ? "Raw JSON payload" : "Raw payload"
             }
-            className="max-h-[45vh] min-h-28 overscroll-contain"
+            className="max-h-[clamp(6rem,32dvh,24rem)]"
           >
-            {display}
+            {lines
+              ? lines.map(({ line, match }, index) => (
+                  <span className="min-w-0" key={index}>
+                    {match ? (
+                      <mark
+                        data-payload-match
+                        className="bg-primary text-primary-foreground"
+                      >
+                        {line}
+                      </mark>
+                    ) : (
+                      line
+                    )}
+                    {index < lines.length - 1 && "\n"}
+                  </span>
+                ))
+              : display}
           </CodeBlockContent>
+          {query && (
+            <p role="status" className="px-3 pb-2 text-xs text-white/75">
+              {matchCount
+                ? `${matchCount} matching ${matchCount === 1 ? "line" : "lines"}`
+                : "No matching payload lines"}
+            </p>
+          )}
         </CodeBlock>
       ) : (
         <p className="muted">Empty payload</p>
@@ -87,44 +168,78 @@ export function WorkspaceLive({
   openConnection: boolean
   savedTemplates: Template[]
 }) {
+  const router = useRouter()
   const profilePath = `/profiles/${profile.id}`
   const root = profilePath + "/live"
   const secure = brokerTransports[profile.transport].secure
-  const [data, setData] = useState(initial)
-  const [selectedId, setSelectedId] = useState<string>()
+  const [{ visible: data, latest, paused }, updateDisplay] = useReducer(
+    updateLiveDisplay,
+    initial,
+    initLiveDisplay
+  )
+  const queued = paused ? Math.max(0, latest.sequence - data.sequence) : 0
+  const bufferAfter = paused ? data.sequence : undefined
+  const pausedPercent =
+    queued === 0
+      ? 0
+      : latest.pausedBuffer && latest.pausedBuffer.after === bufferAfter
+        ? latest.pausedBuffer.percent
+        : undefined
+  const [selection, setSelection] = useState<{ path: string; id?: string }>()
+  const selectedId =
+    selection?.id ??
+    data.topics.find(({ topic }) => topic === selection?.path)?.id
   const [selectedMessage, setSelectedMessage] = useState<number>()
+  const [publishTopic, setPublishTopic] = useState("")
   const [search, setSearch] = useState("")
   const [readError, setReadError] = useState("")
   const [startError, setStartError] = useState("")
   const attemptedOpen = useRef(false)
   const startingLive = useRef(false)
+  const wasConnected = useRef(initial.connected)
+  const disconnectRequested = useRef(false)
   const canOpenDirectly =
     openConnection &&
     secure &&
     (!profile.username || profile.hasSavedPassword) &&
     profile.connection.state === "disconnected"
   const [opening, setOpening] = useState(canOpenDirectly)
+  const [openError, setOpenError] = useState("")
   const [connectionError, changeConnection, connecting] = useActionState(
     async (_: string, fields: FormData) => {
+      const disconnect = fields.get("operation") === "disconnect"
       try {
-        if (fields.get("operation") === "disconnect") {
+        if (disconnect) {
+          disconnectRequested.current = true
           await api(profilePath + "/connection", { method: "DELETE" })
-          setSelectedId(undefined)
+          setSelection(undefined)
+          setSelectedMessage(undefined)
+          actionSuccess("MQTT disconnected", profile.name)
         } else {
+          const credentials = await connectionCredentials(fields)
           await api(profilePath + "/connect", {
             method: "POST",
-            body: JSON.stringify(await connectionCredentials(fields)),
+            body: JSON.stringify({
+              ...credentials,
+              rememberPassword: Boolean(credentials.password),
+            }),
           })
+          actionSuccess("MQTT connected", profile.name)
         }
+        setOpenError("")
         return ""
       } catch (error) {
-        return errorText(error)
+        if (disconnect) disconnectRequested.current = false
+        return actionFailure(
+          disconnect ? "Couldn’t disconnect MQTT" : "MQTT connection failed",
+          error
+        )
+      } finally {
+        router.refresh()
       }
     },
     ""
   )
-  const [openError, setOpenError] = useState("")
-
   useEffect(() => {
     if (!openConnection || attemptedOpen.current) return
     attemptedOpen.current = true
@@ -133,12 +248,15 @@ export function WorkspaceLive({
     window.history.replaceState(null, "", url)
     if (canOpenDirectly)
       void api(profilePath + "/connect", { method: "POST", body: "{}" })
-        .catch((error) => setOpenError(errorText(error)))
+        .then(() => actionSuccess("MQTT connected", profile.name))
+        .catch((error) =>
+          setOpenError(actionFailure("MQTT connection failed", error))
+        )
         .finally(() => setOpening(false))
-  }, [canOpenDirectly, openConnection, profilePath])
+  }, [canOpenDirectly, openConnection, profile.name, profilePath])
 
   useEffect(() => {
-    if (!data.canStart || data.started || startingLive.current) return
+    if (!latest.canStart || latest.started || startingLive.current) return
     startingLive.current = true
     void api(root + "/start", { method: "POST" })
       .then(() => setStartError(""))
@@ -146,24 +264,33 @@ export function WorkspaceLive({
       .finally(() => {
         startingLive.current = false
       })
-  }, [data.canStart, data.started, root])
+  }, [latest.canStart, latest.started, root])
 
   useEffect(() => {
     const params = new URLSearchParams()
     if (selectedId) params.set("selected", selectedId)
     if (selectedMessage !== undefined)
       params.set("message", String(selectedMessage))
+    if (bufferAfter !== undefined)
+      params.set("bufferAfter", String(bufferAfter))
     const events = new EventSource(
       `/api${root}/events${params.size ? `?${params}` : ""}`
     )
     events.onmessage = ({ data }) => {
-      setData(JSON.parse(data) as Snapshot)
+      const snapshot = JSON.parse(data) as Snapshot
+      if (wasConnected.current && !snapshot.connected) {
+        if (!disconnectRequested.current)
+          actionFailure("MQTT connection lost", profile.name)
+        disconnectRequested.current = false
+      }
+      wasConnected.current = snapshot.connected
+      updateDisplay({ type: "snapshot", snapshot })
       setReadError("")
     }
     events.onerror = () =>
       setReadError("Live updates interrupted. Reconnecting…")
     return () => events.close()
-  }, [root, selectedId, selectedMessage])
+  }, [profile.name, root, selectedId, selectedMessage, bufferAfter])
 
   const query = search.trim().toLowerCase()
   const topics = data.topics.filter(({ topic }) =>
@@ -177,15 +304,64 @@ export function WorkspaceLive({
   return (
     <section className="page-content live-workbench">
       <ScreenHeader title={profile.name} subtitle="Live MQTT messages">
-        <GooeyInput
-          inputId="live-topic-search"
-          placeholder="Search topics"
-          value={search}
-          onValueChange={setSearch}
-          collapsedWidth={166}
-          expandedWidth={160}
-          expandedOffset={44}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <GooeyInput
+            inputId="live-topic-search"
+            placeholder="Search topics"
+            value={search}
+            onValueChange={setSearch}
+          />
+          <HoverCard>
+            <HoverCardTrigger
+              delay={160}
+              render={
+                <Button
+                  type="button"
+                  variant={paused ? "secondary" : "outline"}
+                  size="sm"
+                  disabled={!latest.connected}
+                  aria-label={
+                    paused
+                      ? `Resume live updates, ${queued} queued`
+                      : "Pause live updates"
+                  }
+                  onClick={() => updateDisplay({ type: "toggle" })}
+                />
+              }
+            >
+              {paused ? (
+                <>
+                  <Play className="size-3" aria-hidden="true" />
+                  Resume <span className="tabular-nums">({queued})</span>
+                </>
+              ) : (
+                <>
+                  <Pause className="size-3" aria-hidden="true" />
+                  Pause
+                </>
+              )}
+            </HoverCardTrigger>
+            <HoverCardContent className="w-56 space-y-1 rounded-xl p-3">
+              <p className="font-medium">
+                {paused
+                  ? `${queued} queued ${queued === 1 ? "change" : "changes"}`
+                  : "Pause live updates"}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {paused
+                  ? pausedPercent === undefined
+                    ? "Measuring paused buffer…"
+                    : `Paused buffer at ${pausedPercent > 0 && pausedPercent < 0.01 ? "<0.01" : pausedPercent.toFixed(2)}%.`
+                  : "Freeze the display while the connection continues receiving messages."}
+              </p>
+              {paused && (
+                <p className="text-xs text-muted-foreground">
+                  Resume to apply the latest updates and select messages.
+                </p>
+              )}
+            </HoverCardContent>
+          </HoverCard>
+        </div>
         <div className="actions">
           <Status tone={data.connected ? "good" : "neutral"}>
             {data.connected
@@ -247,27 +423,36 @@ export function WorkspaceLive({
           </CardContent>
         </Card>
       )}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1.55fr)_minmax(0,1.1fr)]">
+      <div className="live-workbench-layout">
         <Card
-          className="min-w-0"
+          className="live-workbench-pane min-w-0"
+          size="sm"
           role="region"
           aria-labelledby="live-topics-title"
         >
           <CardHeader>
-            <CardTitle id="live-topics-title" role="heading" aria-level={2}>
-              Topics
-            </CardTitle>
+            <div className="flex items-center gap-1">
+              <CardTitle id="live-topics-title" role="heading" aria-level={2}>
+                Topics
+              </CardTitle>
+              <PanelInfo title="Topics">
+                Browse the topics seen on this connection. Select a topic to
+                open its latest payload and recent message history.
+              </PanelInfo>
+            </div>
           </CardHeader>
-          <CardContent className="form-stack">
+          <CardContent className="live-workbench-pane-content">
             {topics.length > 0 ? (
               <TopicTree
                 host={profile.host}
                 topics={topics}
                 search={query}
-                selectedId={selectedId}
-                onSelect={(id) => {
-                  setSelectedId(id)
+                selectedPath={selection?.path}
+                selectionPaused={paused}
+                onSelect={(path, id) => {
+                  setSelection({ path, id })
                   setSelectedMessage(undefined)
+                  setPublishTopic(path.replace(/\/+$/, "") || path)
                 }}
               />
             ) : (
@@ -285,81 +470,113 @@ export function WorkspaceLive({
           </CardContent>
         </Card>
         <Card
-          className="min-w-0"
+          className="live-workbench-pane min-w-0"
+          size="sm"
           role="region"
           aria-labelledby="live-inspector-title"
         >
           <CardHeader className="flex flex-wrap items-start justify-between gap-2">
-            <CardTitle id="live-inspector-title" role="heading" aria-level={2}>
-              Payload inspector
-            </CardTitle>
-            <LiveExport root={root} connected={data.connected} />
+            <div className="flex items-center gap-1">
+              <CardTitle
+                id="live-inspector-title"
+                role="heading"
+                aria-level={2}
+              >
+                Payload inspector
+              </CardTitle>
+              <PanelInfo title="Payload inspector">
+                Inspect the selected topic’s latest payload and its MQTT
+                details. Use Search payload to find matching lines or Copy
+                payload to copy the captured content.
+              </PanelInfo>
+            </div>
+            <LiveExport
+              root={root}
+              connected={data.connected}
+              connectionName={profile.name}
+              topic={
+                selected?.topic ??
+                data.topics.find(({ id }) => id === selectedId)?.topic
+              }
+            />
           </CardHeader>
-          <CardContent className="form-stack">
-            {selected && live ? (
-              <>
-                <div className="flex items-start gap-2">
-                  <p className="mono min-w-0 flex-1 break-all">
-                    {selected.topic}
-                  </p>
-                  <CodeBlockCopyButton
-                    key={selected.topic}
-                    value={selected.topic}
-                    aria-label="Copy topic"
-                    title="Copy topic"
+          <ScrollArea
+            className="live-workbench-pane-content live-workbench-scroll"
+            viewportProps={{ role: "region", "aria-label": "Payload details" }}
+          >
+            <CardContent className="form-stack grid-cols-1">
+              {selected && live ? (
+                <>
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                    <TruncatedText
+                      className="mono"
+                      text={selected.topic}
+                      maxCharacters={72}
+                    />
+                    <CodeBlockCopyButton
+                      key={selected.topic}
+                      value={selected.topic}
+                      size="icon-sm"
+                      aria-label="Copy topic"
+                      title="Copy topic"
+                    />
+                  </div>
+                  <div className="actions">
+                    <Badge
+                      variant={readError || paused ? "outline" : "secondary"}
+                    >
+                      {readError ? "Reconnecting" : paused ? "Paused" : "Live"}
+                    </Badge>
+                    <Badge variant="outline">QoS {live.qos}</Badge>
+                    <Badge variant="outline">{live.size} bytes</Badge>
+                    {live.retained && <Badge variant="outline">Retained</Badge>}
+                    <time dateTime={new Date(live.receivedAt).toISOString()}>
+                      {new Date(live.receivedAt).toLocaleTimeString()}
+                    </time>
+                  </div>
+                  <MessagePayload
+                    key={`live-payload:${selected.id}`}
+                    message={live}
                   />
-                </div>
-                <div className="actions">
-                  <Badge variant={readError ? "outline" : "secondary"}>
-                    {readError ? "Reconnecting" : "Live"}
-                  </Badge>
-                  <Badge variant="outline">QoS {live.qos}</Badge>
-                  <Badge variant="outline">{live.size} bytes</Badge>
-                  {live.retained && <Badge variant="outline">Retained</Badge>}
-                  <time dateTime={new Date(live.receivedAt).toISOString()}>
-                    {new Date(live.receivedAt).toLocaleTimeString()}
-                  </time>
-                </div>
-                <MessagePayload key={`live-payload:${selected.id}`} message={live} />
-                <PayloadSchema
-                  key={selected.id}
-                  available={live.payload.format === "json" && !live.truncated}
-                  profilePath={profilePath}
-                  messagePath={`${root}/payloads/${selected.id}`}
-                />
-              </>
-            ) : (
-              <Empty title="Select a topic">
-                Select a topic to see its latest payload.
-              </Empty>
-            )}
-          </CardContent>
-          {data.canPublish && (
-            <CardFooter className="mt-auto">
-              <Composer
-                profileId={profile.id}
-                profileName={profile.name}
-                connected={data.connected}
-                initial={{
-                  topic: selected?.topic ?? "",
-                  payload: "",
-                  encoding: "utf8",
-                  qos: 0,
-                  retain: false,
-                }}
-                savedTemplates={savedTemplates}
-              />
-            </CardFooter>
-          )}
+                  <PayloadSchema
+                    key={selected.id}
+                    available={
+                      live.payload.format === "json" && !live.truncated
+                    }
+                    profilePath={profilePath}
+                    messagePath={`${root}/payloads/${selected.id}`}
+                  />
+                </>
+              ) : (
+                <Empty title="Select a topic">
+                  Select a topic to see its latest payload.
+                </Empty>
+              )}
+            </CardContent>
+          </ScrollArea>
         </Card>
         <RecentTopicMessages
           key={selectedId}
           topic={selected}
           message={recent}
           selectedSequence={selectedMessage}
+          selectionPaused={paused}
           onSelect={setSelectedMessage}
         />
       </div>
+      <Composer
+        profileId={profile.id}
+        profileName={profile.name}
+        connected={latest.canPublish}
+        topic={publishTopic}
+        onTopicChange={setPublishTopic}
+        onPublished={(path) => {
+          if (paused) return
+          setSelection({ path })
+          setSelectedMessage(undefined)
+        }}
+        savedTemplates={savedTemplates}
+      />
     </section>
   )
 }

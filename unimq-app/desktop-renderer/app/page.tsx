@@ -1,10 +1,9 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import Image from "next/image"
 import { Button } from "@/components/ui/button"
+import { BrandLogo } from "@/components/workbench/brand-logo"
 import { ScreenHeader, Status } from "@/components/workbench/ui"
-import wordmark from "@/public/unimq-wordmark.png"
 
 type Readiness = {
   state: "opening" | "ready" | "unavailable" | "error"
@@ -57,7 +56,7 @@ export default function DesktopHome() {
   return (
     <main className="page-content">
       <ScreenHeader title="Desktop storage">
-        <Image src={wordmark} alt="UniMQ" width={120} height={40} unoptimized />
+        <BrandLogo />
       </ScreenHeader>
       <section
         className="glass-card live-panel form-stack"

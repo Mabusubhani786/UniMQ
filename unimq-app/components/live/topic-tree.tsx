@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef } from "react"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import {
   TreeExpander,
   TreeLabel,
@@ -85,13 +86,15 @@ function TopicBranch({
   level,
   path,
   last,
+  selectionPaused,
   onSelect,
 }: {
   node: Branch
   level: number
   path: boolean[]
   last: boolean
-  onSelect: (id: string) => void
+  selectionPaused: boolean
+  onSelect: (path: string, id?: string) => void
 }) {
   const children = [...node.children.values()]
   const row = useRef<HTMLButtonElement>(null)
@@ -119,16 +122,18 @@ function TopicBranch({
         hasChildren={children.length > 0}
         className="mono justify-start"
         aria-label={node.topic?.topic ?? node.label}
+        disabled={selectionPaused && children.length === 0}
         onClick={() => {
-          if (node.topic) onSelect(node.topic.id)
+          if (node.key !== "broker" && !selectionPaused)
+            onSelect(node.key.slice("topic:".length), node.topic?.id)
         }}
       >
         <TreeExpander hasChildren={children.length > 0} />
-        <TreeLabel className="min-w-0 flex-[0_1_auto] font-medium">
+        <TreeLabel className="flex-none overflow-visible font-medium whitespace-nowrap">
           {node.label}
         </TreeLabel>
         {children.length > 0 && (
-          <span className="truncate text-xs text-muted-foreground">
+          <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">
             {node.topics} {node.topics === 1 ? "topic" : "topics"} ·{" "}
             {node.messages} {node.messages === 1 ? "message" : "messages"}
           </span>
@@ -142,6 +147,7 @@ function TopicBranch({
             level={level + 1}
             path={level === 0 ? [] : [...path, last]}
             last={index === children.length - 1}
+            selectionPaused={selectionPaused}
             onSelect={onSelect}
           />
         ))}
@@ -154,17 +160,18 @@ export function TopicTree({
   host,
   topics,
   search,
-  selectedId,
+  selectedPath,
+  selectionPaused = false,
   onSelect,
 }: {
   host: string
   topics: Topic[]
   search: string
-  selectedId?: string
-  onSelect: (id: string) => void
+  selectedPath?: string
+  selectionPaused?: boolean
+  onSelect: (path: string, id?: string) => void
 }) {
   const root = buildTree(host, topics)
-  const selected = topics.find(({ id }) => id === selectedId)
   const expanded = ["broker"]
   if (search) {
     const first = topics[0]
@@ -174,19 +181,31 @@ export function TopicTree({
     }
   }
   return (
-    <TreeProvider
+    <ScrollArea
       key={search}
-      defaultExpandedIds={expanded}
-      selectedIds={selected ? [`topic:${selected.topic}`] : []}
-      indent={14}
-      showIcons={false}
+      horizontal
+      className="live-workbench-scroll"
+      viewportProps={{ role: "region", "aria-label": "Observed topics" }}
     >
-      <TreeView
-        aria-label="Observed topics"
-        className="max-h-[58vh] overflow-auto p-0"
+      <TreeProvider
+        defaultExpandedIds={expanded}
+        selectedIds={
+          selectedPath === undefined ? [] : [`topic:${selectedPath}`]
+        }
+        indent={14}
+        showIcons={false}
       >
-        <TopicBranch node={root} level={0} path={[]} last onSelect={onSelect} />
-      </TreeView>
-    </TreeProvider>
+        <TreeView className="w-max min-w-full p-0">
+          <TopicBranch
+            node={root}
+            level={0}
+            path={[]}
+            last
+            selectionPaused={selectionPaused}
+            onSelect={onSelect}
+          />
+        </TreeView>
+      </TreeProvider>
+    </ScrollArea>
   )
 }

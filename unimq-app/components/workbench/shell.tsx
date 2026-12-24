@@ -14,14 +14,14 @@ import {
   Terminal,
 } from "lucide-react"
 import Link from "next/link"
-import Image from "next/image"
 import { useTheme } from "next-themes"
 import { Button } from "@/components/ui/button"
 import { SidebarMenu, SidebarMenuItem } from "@/components/ui/sidebar"
+import { BrandLogo } from "./brand-logo"
 import { GlassDialog, Status } from "./ui"
 import { usePathname, useRouter } from "next/navigation"
 import type { Profile } from "@/components/live/types"
-import { api } from "@/components/live/api"
+import { actionFailure, actionSuccess, api } from "@/components/live/api"
 import { defaultShortcuts, type Command, type Shortcuts } from "@/lib/shortcuts"
 import {
   createContext,
@@ -31,8 +31,6 @@ import {
   useState,
   type ReactNode,
 } from "react"
-import wordmark from "@/public/unimq-wordmark.png"
-import mark from "@/src-tauri/icons/icon.png"
 
 const navigation = {
   connections: {
@@ -146,13 +144,12 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       await api(`/workspaces/${encodeURIComponent(id)}/open`, {
         method: "POST",
       })
+      actionSuccess("Workspace opened")
       setWorkspaceOpen(false)
       router.push("/connections")
       router.refresh()
     } catch (error) {
-      setWorkspaceError(
-        error instanceof Error ? error.message : "Unable to open workspace"
-      )
+      setWorkspaceError(actionFailure("Couldn’t open workspace", error))
     } finally {
       setOpening(false)
     }
@@ -213,16 +210,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       </a>
       <header className="glass-chrome app-header">
         <Link href="/" className="brand">
-          <picture>
-            <source media="(max-width: 599px)" srcSet={mark.src} />
-            <Image
-              src={wordmark}
-              alt="UniMQ"
-              width={108}
-              height={36}
-              unoptimized
-            />
-          </picture>
+          <BrandLogo />
         </Link>
         <GlassDialog
           open={workspaceOpen}
@@ -253,6 +241,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             ))}
             {workspaceError && <p role="alert">{workspaceError}</p>}
             <Dialog.Close
+              nativeButton={false}
               render={<Link href="/settings" className="text-link" />}
             >
               Manage workspaces
@@ -296,6 +285,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                 return (
                   <Dialog.Close
                     key={key}
+                    nativeButton={false}
                     render={
                       <Link href={key === "workbench" ? workbenchPath : path} />
                     }
@@ -338,6 +328,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                   return (
                     <Dialog.Close
                       key={key}
+                      nativeButton={false}
                       render={
                         <Link
                           href={key === "workbench" ? workbenchPath : path}

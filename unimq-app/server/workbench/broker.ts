@@ -71,15 +71,14 @@ const workspaceTopicLimit = 512
 const workspaceBufferBytes = 16 * 1024 * 1024
 const recentMessageLimit = 20
 
-function messageSize(message: WorkspaceMessage) {
-  return (
-    message.topic.length * 2 +
-    message.recent.reduce(
-      (bytes, record) =>
-        bytes + record.preview.length + 2 * record.summary.length + 96,
-      0
-    )
-  )
+function messageSize(message: WorkspaceMessage, after = 0) {
+  if (message.sequence <= after) return 0
+  let bytes = message.topic.length * 2
+  for (const record of message.recent) {
+    if (record.sequence <= after) break
+    bytes += record.preview.length + 2 * record.summary.length + 96
+  }
+  return bytes
 }
 
 type ConnectCredentials = z.infer<typeof credentials>
@@ -859,7 +858,8 @@ function inspectObservation(record: Observation) {
 export function workspaceLive(
   profileId: string,
   selectedId?: string,
-  sequence?: number
+  sequence?: number,
+  bufferAfter?: number
 ) {
   const connection = connections.get(profileId)
   const connected = connection?.state === "connected"
@@ -871,6 +871,27 @@ export function workspaceLive(
     selected
   return {
     connected,
+    generationId: connected ? connection.generationId : null,
+    sequence: view?.sequence ?? 0,
+    bufferUsage: Math.min(
+      100,
+      ((view?.bytes ?? 0) / workspaceBufferBytes) * 100
+    ),
+    pausedBuffer:
+      bufferAfter === undefined
+        ? undefined
+        : {
+            after: bufferAfter,
+            percent: Math.min(
+              100,
+              (topics.reduce(
+                (bytes, topic) => bytes + messageSize(topic, bufferAfter),
+                0
+              ) /
+                workspaceBufferBytes) *
+                100
+            ),
+          },
     canStart: connected && !connection.busy && !connection.stopping,
     started: Boolean(view?.started),
     canPublish: connected && !connection.connectionOnly,

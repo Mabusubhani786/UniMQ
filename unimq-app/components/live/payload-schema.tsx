@@ -14,7 +14,8 @@ import {
 } from "@/components/ui/sheet"
 import { Button } from "@/components/ui/button"
 import { startTransition, useActionState, useState } from "react"
-import { api, errorText } from "./api"
+import { actionFailure, actionSuccess, api } from "./api"
+import { ScrollArea } from "@/components/ui/scroll-area"
 
 interface SavedSchema {
   id: string
@@ -53,7 +54,8 @@ export function PayloadSchema({
             body: JSON.stringify({ name, schema: inferred }),
           })
           setSchemas((previous) => [...previous, saved])
-          return "Schema saved"
+          actionSuccess("Payload schema saved")
+          return ""
         } else if (operation === "list") {
           const result = await api<{ records: SavedSchema[] }>(
             profilePath + "/schemas"
@@ -73,7 +75,7 @@ export function PayloadSchema({
         }
         return ""
       } catch (error) {
-        return errorText(error)
+        return actionFailure("Payload schema action failed", error)
       }
     },
     ""
@@ -110,131 +112,126 @@ export function PayloadSchema({
         <SheetHeader className="shrink-0 p-4 pr-14">
           <SheetTitle>Inferred JSON schema</SheetTitle>
         </SheetHeader>
-        <div className="grid min-h-0 content-start gap-3 overflow-auto px-4 pb-4">
-          <GooeyInput
-            placeholder="Search schema"
-            value={search}
-            onValueChange={setSearch}
-            collapsedWidth={166}
-            expandedWidth={158}
-            expandedOffset={38}
-            className="justify-self-start"
-            classNames={{
-              filterWrap: "h-8",
-              buttonRow: "h-8",
-              trigger: "h-8 px-3",
-              bubble: "size-8",
-              bubbleSurface: "size-8",
-            }}
-          />
-          {pending && !inferred && <p role="status">Inferring schema…</p>}
-          {inferred && (
-            <>
-              {query && (
-                <p className="text-xs text-muted-foreground" role="status">
-                  {matches.length
-                    ? `${matches.length} matching ${matches.length === 1 ? "line" : "lines"}`
-                    : "No matching schema lines"}
-                </p>
-              )}
-              {(!query || matches.length > 0) && (
-                <CodeBlock
-                  size="sm"
-                  className="bg-(--payload-surface) text-[color:var(--payload-ink)]"
-                >
-                  <CodeBlockContent
-                    wrap
-                    aria-label="JSON schema source"
-                    className="max-h-[42vh]"
-                  >
-                    {query ? matches.join("\n") : inferred}
-                  </CodeBlockContent>
-                </CodeBlock>
-              )}
-            </>
-          )}
-          <form className="grid gap-3" action={submit}>
+        <ScrollArea
+          className="flex-1"
+          viewportProps={{ role: "region", "aria-label": "Schema tools" }}
+        >
+          <div className="grid grid-cols-1 content-start gap-3 px-4 pb-4">
+            <GooeyInput
+              placeholder="Search schema"
+              value={search}
+              onValueChange={setSearch}
+              className="justify-self-start"
+            />
+            {pending && !inferred && <p role="status">Inferring schema…</p>}
             {inferred && (
               <>
-                <FieldGroup className="gap-2">
-                  <Field>
-                    <FieldLabel htmlFor="inferred-schema-name">
-                      Schema name
-                    </FieldLabel>
-                    <Input
-                      id="inferred-schema-name"
-                      name="name"
-                      maxLength={256}
-                    />
-                  </Field>
-                </FieldGroup>
-                <Button
-                  type="submit"
-                  name="operation"
-                  value="save"
-                  variant="outline"
-                  size="sm"
-                  disabled={pending}
-                >
-                  Save inferred schema
-                </Button>
-              </>
-            )}
-            <Button
-              type="submit"
-              name="operation"
-              value="list"
-              variant="outline"
-              size="sm"
-              disabled={pending}
-            >
-              Load saved schemas
-            </Button>
-            {schemas.length > 0 && (
-              <>
-                <FieldGroup className="gap-2">
-                  <Field>
-                    <FieldLabel htmlFor="saved-payload-schema">
-                      Schema
-                    </FieldLabel>
-                    <NativeSelect id="saved-payload-schema" name="schemaId">
-                      {schemas.map((schema) => (
-                        <NativeSelectOption key={schema.id} value={schema.id}>
-                          {schema.name}
-                        </NativeSelectOption>
-                      ))}
-                    </NativeSelect>
-                  </Field>
-                </FieldGroup>
-                <Button
-                  type="submit"
-                  name="operation"
-                  value="validate"
-                  size="sm"
-                  disabled={pending}
-                >
-                  Validate live payload
-                </Button>
-              </>
-            )}
-            {status && <p role="status">{status}</p>}
-            {validation && (
-              <div role="status">
-                {validation.valid ? (
-                  "Payload matches the schema."
-                ) : (
-                  <ul>
-                    {validation.errors.map(({ pointer, expected }, i) => (
-                      <li key={i}>
-                        <code>{pointer || "(root)"}</code> requires {expected}
-                      </li>
-                    ))}
-                  </ul>
+                {query && (
+                  <p className="text-xs text-muted-foreground" role="status">
+                    {matches.length
+                      ? `${matches.length} matching ${matches.length === 1 ? "line" : "lines"}`
+                      : "No matching schema lines"}
+                  </p>
                 )}
-              </div>
+                {(!query || matches.length > 0) && (
+                  <CodeBlock
+                    size="sm"
+                    className="bg-(--payload-surface) text-[color:var(--payload-ink)]"
+                  >
+                    <CodeBlockContent
+                      wrap
+                      aria-label="JSON schema source"
+                      className="max-h-[42vh]"
+                    >
+                      {query ? matches.join("\n") : inferred}
+                    </CodeBlockContent>
+                  </CodeBlock>
+                )}
+              </>
             )}
-          </form>
-        </div>
+            <form className="grid gap-3" action={submit}>
+              {inferred && (
+                <>
+                  <FieldGroup className="gap-2">
+                    <Field>
+                      <FieldLabel htmlFor="inferred-schema-name">
+                        Schema name
+                      </FieldLabel>
+                      <Input
+                        id="inferred-schema-name"
+                        name="name"
+                        maxLength={256}
+                      />
+                    </Field>
+                  </FieldGroup>
+                  <Button
+                    type="submit"
+                    name="operation"
+                    value="save"
+                    variant="outline"
+                    size="sm"
+                    disabled={pending}
+                  >
+                    Save inferred schema
+                  </Button>
+                </>
+              )}
+              <Button
+                type="submit"
+                name="operation"
+                value="list"
+                variant="outline"
+                size="sm"
+                disabled={pending}
+              >
+                Load saved schemas
+              </Button>
+              {schemas.length > 0 && (
+                <>
+                  <FieldGroup className="gap-2">
+                    <Field>
+                      <FieldLabel htmlFor="saved-payload-schema">
+                        Schema
+                      </FieldLabel>
+                      <NativeSelect id="saved-payload-schema" name="schemaId">
+                        {schemas.map((schema) => (
+                          <NativeSelectOption key={schema.id} value={schema.id}>
+                            {schema.name}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                  </FieldGroup>
+                  <Button
+                    type="submit"
+                    name="operation"
+                    value="validate"
+                    size="sm"
+                    disabled={pending}
+                  >
+                    Validate live payload
+                  </Button>
+                </>
+              )}
+              {status && <p role="status">{status}</p>}
+              {validation && (
+                <div role="status">
+                  {validation.valid ? (
+                    "Payload matches the schema."
+                  ) : (
+                    <ul>
+                      {validation.errors.map(({ pointer, expected }, i) => (
+                        <li key={i}>
+                          <code>{pointer || "(root)"}</code> requires {expected}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </form>
+          </div>
+        </ScrollArea>
       </SheetContent>
     </Sheet>
   )

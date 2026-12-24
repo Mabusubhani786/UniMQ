@@ -26,7 +26,7 @@ import { useTheme } from "next-themes"
 import { useActionState } from "react"
 import { useRouter } from "next/navigation"
 import { commands, type Shortcuts } from "@/lib/shortcuts"
-import { api, errorText } from "./api"
+import { actionFailure, actionSuccess, api } from "./api"
 
 export function WorkspaceSettings({
   profiles,
@@ -57,9 +57,10 @@ export function WorkspaceSettings({
           body: JSON.stringify({ theme }),
         })
         setTheme(theme)
-        return "Theme saved"
+        actionSuccess("Theme saved")
+        return ""
       } catch (error) {
-        return errorText(error)
+        return actionFailure("Couldn’t save theme", error)
       }
     },
     ""
@@ -78,9 +79,10 @@ export function WorkspaceSettings({
           body: JSON.stringify(bindings),
         })
         window.dispatchEvent(new Event("unimq-shortcuts"))
-        return "Shortcuts saved"
+        actionSuccess("Shortcuts saved")
+        return ""
       } catch (error) {
-        return errorText(error)
+        return actionFailure("Couldn’t save shortcuts", error)
       }
     },
     ""
@@ -98,9 +100,10 @@ export function WorkspaceSettings({
           }),
         })
         router.refresh()
-        return "Workspace saved"
+        actionSuccess("Workspace saved")
+        return ""
       } catch (error) {
-        return errorText(error)
+        return actionFailure("Couldn’t save workspace", error)
       }
     },
     ""
@@ -110,11 +113,12 @@ export function WorkspaceSettings({
       try {
         const id = encodeURIComponent(String(fields.get("workspace")))
         await api(`/workspaces/${id}/open`, { method: "POST" })
+        actionSuccess("Workspace opened")
         router.push("/connections")
         router.refresh()
         return ""
       } catch (error) {
-        return errorText(error)
+        return actionFailure("Couldn’t open workspace", error)
       }
     },
     ""
@@ -139,9 +143,10 @@ export function WorkspaceSettings({
           body: JSON.stringify(bundle.workspace),
         })
         router.refresh()
-        return "Workspace imported"
+        actionSuccess("Workspace imported")
+        return ""
       } catch (error) {
-        return errorText(error)
+        return actionFailure("Couldn’t import workspace", error)
       }
     },
     ""
