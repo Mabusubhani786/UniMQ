@@ -198,7 +198,7 @@ function MessagePayload({
       {preview || previous ? (
         <CodeBlock
           size="sm"
-          className="bg-(--payload-surface) text-[color:var(--payload-ink)]"
+          className="live-payload-code bg-(--payload-surface) text-[color:var(--payload-ink)]"
         >
           <CodeBlockHeader className="justify-end">
             <CodeBlockActions className="m-0 max-w-full flex-wrap justify-end">
@@ -230,7 +230,7 @@ function MessagePayload({
                   ? "Formatted JSON payload"
                   : "Raw payload"
             }
-            className="max-h-[clamp(6rem,32dvh,24rem)]"
+            className="max-h-[clamp(8rem,44dvh,32rem)] min-h-[min(18rem,34dvh)]"
           >
             {lines?.length
               ? lines.map(({ line, change, match }, index) => (
@@ -584,13 +584,14 @@ export function WorkspaceLive({
               />
             </CardHeader>
             <ScrollArea
-              className="live-workbench-pane-content live-workbench-scroll"
+              className="live-workbench-pane-content live-workbench-scroll live-payload-details"
               viewportProps={{
                 role: "region",
                 "aria-label": "Payload details",
+                className: "live-payload-viewport",
               }}
             >
-              <CardContent className="form-stack grid-cols-1">
+              <CardContent className="form-stack live-payload-content grid-cols-1">
                 {selected && live ? (
                   <>
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">

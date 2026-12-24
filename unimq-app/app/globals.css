@@ -726,6 +726,9 @@ kbd {
 .live-workbench-scroll {
   max-height: min(32rem, 58dvh);
 }
+.live-workbench-scroll.live-payload-details {
+  max-height: none;
+}
 .page-content.live-workbench > :not(.live-workbench-layout) {
   flex-shrink: 0;
 }
@@ -749,6 +752,23 @@ kbd {
   .live-workbench-scroll {
     flex: 1;
     max-height: none;
+  }
+  .live-payload-viewport > [role="presentation"]:has(> .live-payload-content > .live-payload-code) {
+    height: 100%;
+  }
+  .live-payload-content:has(> .live-payload-code) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+  .live-payload-content > :not(.live-payload-code),
+  .live-payload-code > :not([data-slot="scroll-area"]) {
+    flex-shrink: 0;
+  }
+  .live-payload-code,
+  .live-payload-code > [data-slot="scroll-area"] {
+    min-height: 0;
   }
 }
 .screen-header {

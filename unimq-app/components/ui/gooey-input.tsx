@@ -182,7 +182,7 @@ export function GooeyInput({
   }, [searchText, setExpanded])
 
   const surfaceClass =
-    "bg-foreground text-background shadow-sm ring-1 ring-border/60"
+    "rounded-full bg-foreground text-background shadow-sm ring-1 ring-border/60"
 
   return (
     <div
@@ -215,7 +215,7 @@ export function GooeyInput({
             <motion.div
               layoutId={reduceMotion ? undefined : inputLayoutId}
               className={cn(
-                "flex h-7 w-full items-center rounded-lg px-3",
+                "flex h-7 w-full items-center px-3",
                 surfaceClass,
                 classNames?.trigger
               )}
@@ -254,7 +254,7 @@ export function GooeyInput({
               disabled={disabled}
               onClick={handleExpand}
               className={cn(
-                "flex h-7 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-[color,box-shadow] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50",
+                "flex h-7 w-full cursor-pointer items-center justify-center gap-1.5 px-3 text-xs font-medium transition-[color,box-shadow] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50",
                 surfaceClass,
                 classNames?.trigger
               )}
@@ -279,7 +279,7 @@ export function GooeyInput({
         >
           <div
             className={cn(
-              "flex size-7 items-center justify-center rounded-lg",
+              "flex size-7 items-center justify-center",
               surfaceClass,
               classNames?.bubbleSurface
             )}
