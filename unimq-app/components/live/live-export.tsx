@@ -135,6 +135,7 @@ export function LiveExport({
           size="sm"
           onClick={start}
           disabled={!connected || state === "starting"}
+          aria-busy={state === "starting" || undefined}
         >
           {state === "starting" ? (
             <Spinner
@@ -145,7 +146,7 @@ export function LiveExport({
           ) : (
             <Play data-icon="inline-start" className="size-3" />
           )}
-          {state === "starting" ? "Starting export…" : "Start export"}
+          Start export
         </Button>
       ) : (
         <Button
@@ -154,6 +155,7 @@ export function LiveExport({
           size="sm"
           onClick={stop}
           disabled={state === "stopping"}
+          aria-busy={state === "stopping" || undefined}
         >
           {state === "stopping" ? (
             <Spinner
@@ -164,7 +166,7 @@ export function LiveExport({
           ) : (
             <Square data-icon="inline-start" fill="currentColor" />
           )}
-          {state === "stopping" ? "Saving export…" : "Stop export"}
+          Stop export
         </Button>
       )}
       {failure && (

@@ -1,4 +1,4 @@
-import { randomUUID, X509Certificate } from "node:crypto"
+import { createHash, randomUUID, X509Certificate } from "node:crypto"
 import type { ClientRequest } from "node:http"
 import { TLSSocket, type ConnectionOptions } from "node:tls"
 import {
@@ -22,7 +22,6 @@ import { passwordVault } from "./password-vault.ts"
 import { stopLiveExport, writeLiveExport } from "./live-export.ts"
 import { jsonPayloadTree, type PayloadNode } from "./structured-payload.ts"
 import { inspectPayload } from "./payload.ts"
-import { routeInbound } from "./routing.ts"
 import { claimBrokerRuntime } from "./ownership.ts"
 import {
   getProfile,
@@ -43,6 +42,10 @@ interface Connection {
   busy: boolean
   stopping: boolean
   workspaceView?: WorkspaceView
+  workspacePublishes?: Map<
+    string,
+    { fingerprint: string; result: Promise<{ id: string; state: string }> }
+  >
 }
 
 interface Observation {
@@ -71,6 +74,7 @@ interface WorkspaceView {
 const workspaceTopicLimit = 512
 const workspaceBufferBytes = 16 * 1024 * 1024
 const recentMessageLimit = 20
+const messageSummaryBytes = 160
 
 function messageSize(message: WorkspaceMessage, after = 0) {
   if (message.sequence <= after) return 0
@@ -163,7 +167,7 @@ function intentOptions(intent: Subscribe) {
   }
 }
 
-function optionsFor(p: Profile, auth: z.infer<typeof credentials>) {
+function optionsFor(p: Profile, auth: ConnectCredentials) {
   const secure = p.transport === "tls" || p.transport === "wss"
   const allowed = (process.env.UNIMQ_BROKER_ENDPOINTS ?? "")
     .split(",")
@@ -181,7 +185,7 @@ function optionsFor(p: Profile, auth: z.infer<typeof credentials>) {
       "This broker endpoint is not configured in UNIMQ_BROKER_ENDPOINTS"
     )
   }
-  if (!secure && !auth.allowPlaintext)
+  if (!secure && !(auth.allowPlaintext ?? p.allowPlaintext === 1))
     throw new ApiError(
       400,
       "Confirm the unencrypted connection before connecting"
@@ -346,7 +350,7 @@ function observe(
     size: payload.length,
     preview: Buffer.from(payload),
     summary: payload
-      .subarray(0, 160)
+      .subarray(0, messageSummaryBytes)
       .toString("utf8")
       .replace(/\s+/g, " ")
       .trim(),
@@ -379,31 +383,6 @@ function observe(
   }
 
   notifyWorkbench({ profileId: connection.profileId, liveOnly: true })
-
-  if (!connection.connectionOnly && payload.length <= payloadLimit) {
-    try {
-      withDatabase((sqlite) =>
-        sqlite
-          .transaction(() =>
-            routeInbound(
-              sqlite,
-              connection.profileId,
-              randomUUID(),
-              {
-                topic,
-                payload,
-                qos: packet.qos,
-                retain: packet.retain,
-              },
-              message.receivedAt
-            )
-          )
-          .immediate()
-      )
-    } catch {
-      // A failed queue operation cannot interrupt live message delivery.
-    }
-  }
 }
 
 function deadline<T>(promise: Promise<T>, ms = 8000): Promise<T> {
@@ -870,6 +849,11 @@ export function workspaceLive(
   const record =
     selected?.recent.find((message) => message.sequence === sequence) ??
     selected
+  const previous = selected?.recent[1]
+  const previousPayload =
+    previous && previous.size === previous.preview.length
+      ? inspectPayload(previous.preview)
+      : null
   return {
     connected,
     generationId: connected ? connection.generationId : null,
@@ -895,15 +879,18 @@ export function workspaceLive(
           },
     canStart: connected && !connection.busy && !connection.stopping,
     started: Boolean(view?.started),
-    canPublish: connected && !connection.connectionOnly,
+    canPublish: connected,
     filters: [...(view?.filters ?? [])],
-    topics: topics.map(({ id, topic, receivedAt, messages, sequence }) => ({
-      id,
-      topic,
-      receivedAt,
-      messages: messages ?? 1,
-      sequence: sequence ?? 0,
-    })),
+    topics: topics.map(
+      ({ id, topic, receivedAt, messages, sequence, summary, size }) => ({
+        id,
+        topic,
+        receivedAt,
+        messages: messages ?? 1,
+        sequence: sequence ?? 0,
+        summary: size > messageSummaryBytes ? `${summary}…` : summary,
+      })
+    ),
     selected:
       selected && record
         ? {
@@ -913,6 +900,10 @@ export function workspaceLive(
             ...inspectObservation(record),
             live:
               record === selected ? undefined : inspectObservation(selected),
+            previousPayload: previousPayload && {
+              text: previousPayload.text ?? previousPayload.hex ?? "",
+              json: previousPayload.json,
+            },
             recent: selected.recent.map(
               ({ sequence, receivedAt, qos, retained, size, summary }) => ({
                 sequence,
@@ -1268,13 +1259,92 @@ interface PublishRow {
   state: string
   properties: string
 }
+
+async function publishPacket(
+  connection: Connection,
+  input: Publish,
+  payload: Buffer
+) {
+  let state = "unknown"
+  try {
+    const correlationData = input.properties?.correlationData
+    const packetProperties = input.properties && {
+      ...input.properties,
+      correlationData: correlationData
+        ? Buffer.from(correlationData, "base64")
+        : undefined,
+    }
+    const result = await deadline(
+      connection.client.publishAsync(input.topic, payload, {
+        qos: input.qos,
+        retain: input.retain,
+        properties: packetProperties,
+      })
+    )
+    if (connections.get(connection.profileId) === connection) {
+      state =
+        result &&
+        typeof result === "object" &&
+        "reasonCode" in result &&
+        Number(result.reasonCode) >= 128
+          ? "failed"
+          : input.qos === 0
+            ? "sent"
+            : "acknowledged"
+    }
+  } catch {
+    /* A submission error cannot prove the broker did not receive the publish. */
+  }
+  return state
+}
+
+function publishFromWorkspace(
+  connection: Connection,
+  input: Publish,
+  payload: Buffer,
+  properties: string
+) {
+  const requests = (connection.workspacePublishes ??= new Map())
+  const fingerprint = createHash("sha256")
+    .update(JSON.stringify([input.topic, input.qos, input.retain, properties]))
+    .update("\0")
+    .update(payload)
+    .digest("hex")
+  const previous = requests.get(input.requestId)
+  if (previous) {
+    if (previous.fingerprint !== fingerprint)
+      throw new ApiError(409, "Request ID has already been used")
+    return previous.result
+  }
+  readyConnection(connection.profileId)
+  if (connection.client.options.protocolVersion !== 5 && properties !== "{}")
+    throw new ApiError(400, "Publish properties require MQTT 5.0")
+
+  // Workspace sends keep only the most recent request fingerprints in memory.
+  if (requests.size >= 128) {
+    const oldest = requests.keys().next()
+    if (!oldest.done) requests.delete(oldest.value)
+  }
+  const id = randomUUID()
+  connection.busy = true
+  const result = publishPacket(connection, input, payload)
+    .then((state) => ({ id, state }))
+    .finally(() => {
+      connection.busy = false
+    })
+  requests.set(input.requestId, { fingerprint, result })
+  return result
+}
+
 export async function publish(
   profileId: string,
-  input: Publish,
-  scheduled?: { occurrenceId: string; token: string }
+  input: Publish
 ) {
   const payload = payloadBytes(input)
   const properties = JSON.stringify(input.properties ?? {})
+  const active = connections.get(profileId)
+  if (active?.connectionOnly)
+    return publishFromWorkspace(active, input, payload, properties)
   const previous = withDatabase(
     (sqlite) =>
       sqlite
@@ -1286,8 +1356,6 @@ export async function publish(
     true
   )
   if (previous) {
-    if (scheduled)
-      throw new ApiError(409, "This scheduled publish already has a request")
     if (
       previous.profile_id !== profileId ||
       previous.topic !== input.topic ||
@@ -1341,56 +1409,10 @@ export async function publish(
             "UPDATE publish_operations SET state='submitted' WHERE profile_id=? AND operation_id=?"
           )
           .run(profileId, id)
-        if (scheduled) {
-          const changed = sqlite
-            .prepare(
-              `UPDATE job_occurrences SET state='submitted',publish_operation_id=?,updated_at_ms=?
-            WHERE occurrence_id=? AND profile_id=? AND state='claimed' AND claim_token=? AND claim_expires_at_ms>?`
-            )
-            .run(
-              id,
-              now,
-              scheduled.occurrenceId,
-              profileId,
-              scheduled.token,
-              now
-            )
-          if (!changed.changes)
-            throw new ApiError(409, "The scheduled publish claim expired")
-        }
       })
       .immediate()
   )
-  let state = "unknown"
-  try {
-    const correlationData = input.properties?.correlationData
-    const packetProperties = input.properties && {
-      ...input.properties,
-      correlationData: correlationData
-        ? Buffer.from(correlationData, "base64")
-        : undefined,
-    }
-    const result = await deadline(
-      connection.client.publishAsync(input.topic, payload, {
-        qos: input.qos,
-        retain: input.retain,
-        properties: packetProperties,
-      })
-    )
-    if (connections.get(profileId) === connection) {
-      state =
-        result &&
-        typeof result === "object" &&
-        "reasonCode" in result &&
-        Number(result.reasonCode) >= 128
-          ? "failed"
-          : input.qos === 0
-            ? "sent"
-            : "acknowledged"
-    }
-  } catch {
-    /* A submission error cannot prove the broker did not receive the publish. */
-  }
+  const state = await publishPacket(connection, input, payload)
   withDatabase((sqlite) =>
     sqlite
       .prepare(

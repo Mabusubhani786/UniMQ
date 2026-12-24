@@ -1,29 +1,5 @@
 import { readShortcuts, shortcutInput, writeShortcuts } from "./shortcuts.ts"
 import {
-  embeddedBrokerInput,
-  embeddedStatus,
-  startEmbeddedBroker,
-  stopEmbeddedBroker,
-} from "./embedded-broker.ts"
-import {
-  cancelScheduled,
-  schedulePublish,
-  scheduledInput,
-  scheduledState,
-  setSchedulerEnabled,
-  startScheduler,
-} from "./scheduler.ts"
-import {
-  acknowledgeQueueHead,
-  createQueue,
-  queueHead,
-  queueInput,
-  routingState,
-  ruleInput,
-  saveRule,
-  setRoutingEnabled,
-} from "./routing.ts"
-import {
   inferSchema,
   inferredSchemaInput,
   listSchemas,
@@ -202,49 +178,6 @@ export const workbenchRoutes = routes
       () => true
     )
   )
-  .get("/embedded-broker", (c) => c.json(embeddedStatus()))
-  .post("/embedded-broker", async (c) => {
-    await startEmbeddedBroker(await body(c, embeddedBrokerInput))
-    return c.json(embeddedStatus(), 201)
-  })
-  .delete("/embedded-broker", async (c) => c.json(await stopEmbeddedBroker()))
-  .get("/scheduler", (c) => c.json(scheduledState()))
-  .put("/scheduler", async (c) => {
-    const { enabled } = await body(c, z.strictObject({ enabled: z.boolean() }))
-    return c.json(setSchedulerEnabled(enabled))
-  })
-  .post("/scheduler/jobs", async (c) =>
-    c.json(schedulePublish(await body(c, scheduledInput)), 201)
-  )
-  .delete("/scheduler/jobs/:jobId", (c) => {
-    cancelScheduled(parameter(c, "jobId"))
-    return c.body(null, 204)
-  })
-  .get("/routing", (c) => c.json(routingState()))
-  .put("/routing", async (c) => {
-    const { enabled } = await body(c, z.strictObject({ enabled: z.boolean() }))
-    return c.json(setRoutingEnabled(enabled))
-  })
-  .post("/routing/queues", async (c) =>
-    c.json(createQueue(await body(c, queueInput)), 201)
-  )
-  .get("/routing/queues/:queueId/head", (c) =>
-    c.json(queueHead(parameter(c, "queueId")))
-  )
-  .delete("/routing/queues/:queueId/head/:entryId", (c) => {
-    acknowledgeQueueHead(parameter(c, "queueId"), parameter(c, "entryId"))
-    return c.body(null, 204)
-  })
-  .post("/routing/rules", async (c) =>
-    c.json(saveRule(await body(c, ruleInput)), 201)
-  )
-  .put("/routing/rules/:ruleId", async (c) => {
-    const { revision, ...input } = await body(
-      c,
-      ruleInput.extend({ revision: z.number().int().positive() })
-    )
-    return c.json(saveRule(input, { id: parameter(c, "ruleId"), revision }))
-  })
   .get("/profiles", (c) =>
     c.json({
       records: listProfiles().map((p) => ({
@@ -281,21 +214,23 @@ export const workbenchRoutes = routes
         409,
         "Disconnect the broker before editing its profile"
       )
+    const allowPlaintext =
+      input.profile.allowPlaintext ?? input.credentials.allowPlaintext
     const saved = saveProfile(
-      input.profile,
+      {
+        ...input.profile,
+        allowPlaintext,
+      },
       input.target,
       input.workspaceId,
       input.rememberPassword ? input.credentials.password : undefined
     )
     try {
-      const connection = await connectProfile(saved.id, input.credentials, {
-        revision: saved.revision,
-      })
-      try {
-        if (connection.generationId) startScheduler()
-      } catch {
-        /* The broker connection has already succeeded. */
-      }
+      const connection = await connectProfile(
+        saved.id,
+        { ...input.credentials, allowPlaintext },
+        { revision: saved.revision }
+      )
       return c.json(
         { profile: saved, connection, error: null },
         input.target ? 200 : 201
@@ -355,7 +290,9 @@ export const workbenchRoutes = routes
     const key = profileId(c)
     const { rememberPassword, ...auth } = await body(
       c,
-      credentials.safeExtend({ rememberPassword: z.boolean().optional() })
+      credentials.safeExtend({
+        rememberPassword: z.boolean().optional(),
+      })
     )
     let revision: number | undefined
     if (rememberPassword && auth.password !== undefined) {
@@ -389,11 +326,6 @@ export const workbenchRoutes = routes
       auth,
       revision === undefined ? undefined : { revision }
     )
-    try {
-      if (result.generationId) startScheduler()
-    } catch {
-      /* The broker connection has already succeeded. */
-    }
     return c.json(result)
   })
   .delete("/profiles/:profileId/connection", async (c) =>

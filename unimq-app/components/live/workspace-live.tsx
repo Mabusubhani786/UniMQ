@@ -8,11 +8,15 @@ import {
   useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react"
-import { Pause, Play } from "lucide-react"
+import { diffLines } from "diff"
+import { CodeXml, FileDiff, Network, Pause, Play } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { ContentSkeleton, Skeleton } from "@/components/ui/skeleton"
+import { SubmitButton } from "@/components/ui/submit-button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   CodeBlock,
@@ -28,11 +32,21 @@ import {
   HoverCardTrigger,
 } from "@/components/ui/hover-card"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { TruncatedText } from "@/components/ui/truncated-text"
 import { BrokerContext, Empty, ScreenHeader } from "@/components/workbench/ui"
-import { brokerTransports } from "@/lib/broker-endpoint"
-import { allowsPlaintext } from "@/lib/plaintext-consent"
 import { formatJsonPayload } from "@/lib/format-json-payload"
+import {
+  currentTopicPreferences,
+  defaultTopicPreferences,
+  subscribeToTopicPreferences,
+  type TopicPreferences,
+} from "@/lib/topic-preferences"
 import { initLiveDisplay, updateLiveDisplay } from "@/lib/live-display"
 import type { workspaceLive } from "@/server/workbench/broker"
 import { actionFailure, actionSuccess, api, errorText } from "./api"
@@ -41,9 +55,8 @@ import { LiveExport } from "./live-export"
 import { PanelInfo } from "./panel-info"
 import { RecentTopicMessages } from "./recent-topic-messages"
 import { PayloadSchema } from "./payload-schema"
-import { connectionCredentials, CredentialFields } from "./profiles"
 import { TopicTree } from "./topic-tree"
-import type { Profile, Template } from "./types"
+import type { Profile } from "./types"
 
 type Snapshot = ReturnType<typeof workspaceLive>
 
@@ -52,25 +65,67 @@ type MessagePreview = Pick<
   "payload" | "truncated"
 >
 
-function MessagePayload({ message }: { message: MessagePreview }) {
+type PayloadMode = "raw" | "difference"
+
+function MessagePayload({
+  message,
+  previous,
+}: {
+  message: MessagePreview
+  previous: NonNullable<Snapshot["selected"]>["previousPayload"]
+}) {
   const { payload, truncated } = message
   const preview = payload.text ?? payload.hex
-  const display = useMemo(
+  const [selectedMode, setMode] = useState<PayloadMode>()
+  const mode =
+    selectedMode === "raw" && !payload.json ? undefined : selectedMode
+  const formatted = useMemo(
     () => (payload.json ? formatJsonPayload(payload.json) : preview),
     [payload.json, preview]
   )
+  const display = mode === "raw" ? preview : formatted
+  const difference = useMemo(() => {
+    if (mode !== "difference" || !previous || truncated) return
+    const before = previous.json
+      ? formatJsonPayload(previous.json)
+      : previous.text
+    return diffLines(before, formatted ?? "", {
+      maxEditLength: 2048,
+      timeout: 50,
+    })?.flatMap(({ added, removed, value }) =>
+      added || removed
+        ? value
+            .replace(/\n$/, "")
+            .split("\n")
+            .map((line) => ({
+              line,
+              change: added ? ("added" as const) : ("removed" as const),
+            }))
+        : []
+    )
+  }, [mode, previous, truncated, formatted])
+  const differenceStatus =
+    !previous || truncated
+      ? "A complete current and previous message are required to compare changes."
+      : !difference
+        ? "This payload has too many changes to compare here."
+        : "No changes from the previous message."
   const [search, setSearch] = useState("")
   const viewport = useRef<HTMLDivElement>(null)
   const query = search.trim().toLowerCase()
   const lines = useMemo(
     () =>
-      query
-        ? display?.split("\n").map((line) => ({
-            line,
-            match: line.toLowerCase().includes(query),
-          }))
-        : undefined,
-    [display, query]
+      (mode === "difference"
+        ? difference
+        : query
+          ? display?.split("\n").map((line) => ({ line, change: undefined }))
+          : undefined
+      )?.map(({ line, change }) => ({
+        line,
+        change,
+        match: Boolean(query) && line.toLowerCase().includes(query),
+      })),
+    [difference, display, mode, query]
   )
   const matchCount = lines?.filter(({ match }) => match).length ?? 0
 
@@ -81,7 +136,7 @@ function MessagePayload({ message }: { message: MessagePreview }) {
       pane.scrollTop +=
         match.getBoundingClientRect().top - pane.getBoundingClientRect().top - 8
     }
-  }, [query])
+  }, [query, mode])
 
   return (
     <>
@@ -91,12 +146,57 @@ function MessagePayload({ message }: { message: MessagePreview }) {
       {payload.format === "binary" && (
         <p className="muted">Hexadecimal payload</p>
       )}
-      {preview ? (
+      {preview || previous ? (
         <CodeBlock
           size="sm"
           className="bg-(--payload-surface) text-[color:var(--payload-ink)]"
         >
-          <CodeBlockHeader className="justify-end gap-1">
+          <CodeBlockHeader className="flex-wrap justify-between gap-1">
+            <ToggleGroup
+              aria-label="Payload view"
+              value={mode ? [mode] : []}
+              onValueChange={([next]) =>
+                setMode(
+                  next === "raw" || next === "difference" ? next : undefined
+                )
+              }
+              multiple={false}
+              size="sm"
+              spacing={1}
+              className="gap-1 [&_[aria-pressed=true]]:bg-white/25 [&_[aria-pressed=true]]:text-white [&_[data-slot=toggle-group-item]]:size-7 [&_[data-slot=toggle-group-item]]:min-w-7 [&_[data-slot=toggle-group-item]]:rounded-[5px] [&_[data-slot=toggle-group-item]]:p-0 [&_[data-slot=toggle-group-item]:hover]:bg-white/15 [&_[data-slot=toggle-group-item]:hover]:text-white"
+            >
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <ToggleGroupItem
+                      value="raw"
+                      aria-label="Raw JSON payload"
+                      disabled={!payload.json}
+                    />
+                  }
+                >
+                  <CodeXml aria-hidden="true" />
+                </TooltipTrigger>
+                <TooltipContent>
+                  {mode === "raw" ? "Show formatted JSON" : "Show raw JSON"}
+                </TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <ToggleGroupItem
+                      value="difference"
+                      aria-label="Changes from the previous message"
+                    />
+                  }
+                >
+                  <FileDiff aria-hidden="true" />
+                </TooltipTrigger>
+                <TooltipContent>
+                  Compare with the previous message
+                </TooltipContent>
+              </Tooltip>
+            </ToggleGroup>
             <CodeBlockActions className="m-0 max-w-full flex-wrap justify-end">
               <GooeyInput
                 iconOnly
@@ -109,7 +209,7 @@ function MessagePayload({ message }: { message: MessagePreview }) {
                 classNames={{ trigger: "px-2" }}
               />
               <CodeBlockCopyButton
-                value={preview}
+                value={preview ?? ""}
                 size="icon-sm"
                 aria-label="Copy payload"
                 title="Copy payload"
@@ -120,29 +220,56 @@ function MessagePayload({ message }: { message: MessagePreview }) {
             wrap
             scrollRef={viewport}
             aria-label={
-              payload.format === "json" ? "Raw JSON payload" : "Raw payload"
+              mode === "difference"
+                ? "Payload differences"
+                : payload.format === "json" && mode !== "raw"
+                  ? "Formatted JSON payload"
+                  : "Raw payload"
             }
             className="max-h-[clamp(6rem,32dvh,24rem)]"
           >
-            {lines
-              ? lines.map(({ line, match }, index) => (
-                  <span className="min-w-0" key={index}>
-                    {match ? (
-                      <mark
-                        data-payload-match
-                        className="bg-primary text-primary-foreground"
-                      >
-                        {line}
-                      </mark>
-                    ) : (
-                      line
-                    )}
-                    {index < lines.length - 1 && "\n"}
-                  </span>
-                ))
-              : display}
+            {mode === "difference" && !lines?.length
+              ? differenceStatus
+              : lines
+                ? lines.map(({ line, change, match }, index) => (
+                    <span
+                      className={
+                        change === "added"
+                          ? "grid min-w-0 grid-cols-[1.5rem_minmax(0,1fr)] bg-emerald-950 text-emerald-100"
+                          : change === "removed"
+                            ? "grid min-w-0 grid-cols-[1.5rem_minmax(0,1fr)] bg-red-950 text-red-100"
+                            : "min-w-0"
+                      }
+                      key={index}
+                      data-change={change}
+                    >
+                      {change && (
+                        <>
+                          <span
+                            aria-hidden="true"
+                            className="text-center select-none"
+                          >
+                            {change === "added" ? "+" : "−"}
+                          </span>
+                          <span className="sr-only">{change} </span>
+                        </>
+                      )}
+                      {match ? (
+                        <mark
+                          data-payload-match
+                          className="bg-primary text-primary-foreground"
+                        >
+                          {line}
+                        </mark>
+                      ) : (
+                        line
+                      )}
+                      {!change && index < lines.length - 1 && "\n"}
+                    </span>
+                  ))
+                : display || "This message has no content to display."}
           </CodeBlockContent>
-          {query && (
+          {query && (mode !== "difference" || Boolean(lines?.length)) && (
             <p role="status" className="px-3 pb-2 text-xs text-white/75">
               {matchCount
                 ? `${matchCount} matching ${matchCount === 1 ? "line" : "lines"}`
@@ -151,7 +278,9 @@ function MessagePayload({ message }: { message: MessagePreview }) {
           )}
         </CodeBlock>
       ) : (
-        <p className="muted">Empty payload</p>
+        <Empty title="Empty payload" icon={CodeXml}>
+          This message has no content to display.
+        </Empty>
       )}
     </>
   )
@@ -160,18 +289,15 @@ function MessagePayload({ message }: { message: MessagePreview }) {
 export function WorkspaceLive({
   profile,
   initial,
-  openConnection,
-  savedTemplates,
+  initialTopicPreferences = defaultTopicPreferences,
 }: {
   profile: Profile
   initial: Snapshot
-  openConnection: boolean
-  savedTemplates: Template[]
+  initialTopicPreferences?: TopicPreferences
 }) {
   const router = useRouter()
   const profilePath = `/profiles/${profile.id}`
   const root = profilePath + "/live"
-  const secure = brokerTransports[profile.transport].secure
   const [{ visible: data, latest, paused }, updateDisplay] = useReducer(
     updateLiveDisplay,
     initial,
@@ -192,73 +318,32 @@ export function WorkspaceLive({
   const [selectedMessage, setSelectedMessage] = useState<number>()
   const [publishTopic, setPublishTopic] = useState("")
   const [search, setSearch] = useState("")
+  const topicPreferences = useSyncExternalStore(
+    subscribeToTopicPreferences,
+    () => currentTopicPreferences() ?? initialTopicPreferences,
+    () => initialTopicPreferences
+  )
   const [readError, setReadError] = useState("")
   const [startError, setStartError] = useState("")
-  const attemptedOpen = useRef(false)
   const startingLive = useRef(false)
   const wasConnected = useRef(initial.connected)
   const disconnectRequested = useRef(false)
-  const canTryDirectly =
-    openConnection &&
-    (!profile.username || profile.hasSavedPassword) &&
-    profile.connection.state === "disconnected"
-  const [opening, setOpening] = useState(canTryDirectly)
-  const [openError, setOpenError] = useState("")
-  const [connectionError, changeConnection, connecting] = useActionState(
-    async (_: string, fields: FormData) => {
-      const disconnect = fields.get("operation") === "disconnect"
+  const [connectionError, disconnect, disconnecting] = useActionState(
+    async () => {
       try {
-        if (disconnect) {
-          disconnectRequested.current = true
-          await api(profilePath + "/connection", { method: "DELETE" })
-          actionSuccess("MQTT disconnected", profile.name)
-          router.push("/connections")
-        } else {
-          const credentials = await connectionCredentials(fields)
-          await api(profilePath + "/connect", {
-            method: "POST",
-            body: JSON.stringify({
-              ...credentials,
-              rememberPassword: Boolean(credentials.password),
-            }),
-          })
-          actionSuccess("MQTT connected", profile.name)
-        }
-        setOpenError("")
+        disconnectRequested.current = true
+        await api(profilePath + "/connection", { method: "DELETE" })
+        actionSuccess("MQTT disconnected", profile.name)
+        router.replace("/connections")
+        router.refresh()
         return ""
       } catch (error) {
-        if (disconnect) disconnectRequested.current = false
-        return actionFailure(
-          disconnect ? "Couldn’t disconnect MQTT" : "MQTT connection failed",
-          error
-        )
-      } finally {
-        router.refresh()
+        disconnectRequested.current = false
+        return actionFailure("Couldn’t disconnect MQTT", error)
       }
     },
     ""
   )
-  useEffect(() => {
-    if (!openConnection || attemptedOpen.current) return
-    attemptedOpen.current = true
-    const url = new URL(window.location.href)
-    url.searchParams.delete("open")
-    window.history.replaceState(null, "", url)
-    const allowPlaintext = !secure && allowsPlaintext(profile)
-    const attempt =
-      canTryDirectly && (secure || allowPlaintext)
-        ? api(profilePath + "/connect", {
-            method: "POST",
-            body: JSON.stringify({ allowPlaintext }),
-          })
-            .then(() => actionSuccess("MQTT connected", profile.name))
-            .catch((error) =>
-              setOpenError(actionFailure("MQTT connection failed", error))
-            )
-        : Promise.resolve()
-    void attempt.finally(() => setOpening(false))
-  }, [canTryDirectly, openConnection, profile, profilePath, secure])
-
   useEffect(() => {
     if (!latest.canStart || latest.started || startingLive.current) return
     startingLive.current = true
@@ -285,7 +370,7 @@ export function WorkspaceLive({
       if (wasConnected.current && !snapshot.connected) {
         if (!disconnectRequested.current) {
           actionFailure("MQTT connection lost", profile.name)
-          router.push("/connections")
+          router.replace("/connections")
           router.refresh()
         }
       }
@@ -299,11 +384,20 @@ export function WorkspaceLive({
   }, [profile.name, root, selectedId, selectedMessage, bufferAfter, router])
 
   const query = search.trim().toLowerCase()
-  const topics = data.topics.filter(({ topic }) =>
-    topic.toLowerCase().includes(query)
+  const topics = useMemo(
+    () =>
+      query
+        ? data.topics.filter(({ topic }) => topic.toLowerCase().includes(query))
+        : data.topics,
+    [data.topics, query]
   )
   const selected = data.selected?.id === selectedId ? data.selected : null
   const live = selected?.live ?? selected
+  const loadingTopic =
+    selectedId !== undefined &&
+    !selected &&
+    !readError &&
+    data.topics.some(({ id }) => id === selectedId)
   const recent =
     selected && selected.sequence === selectedMessage ? selected : null
 
@@ -361,13 +455,19 @@ export function WorkspaceLive({
                   ? `${queued} queued ${queued === 1 ? "change" : "changes"}`
                   : "Pause live updates"}
               </p>
-              <p className="text-xs text-muted-foreground">
-                {paused
-                  ? pausedPercent === undefined
-                    ? "Measuring paused buffer…"
-                    : `Paused buffer at ${pausedPercent > 0 && pausedPercent < 0.01 ? "<0.01" : pausedPercent.toFixed(2)}%.`
-                  : "Freeze the display while the connection continues receiving messages."}
-              </p>
+              {paused && pausedPercent === undefined ? (
+                <Skeleton
+                  className="h-3 w-28"
+                  role="status"
+                  aria-label="Measuring paused buffer"
+                />
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {paused && pausedPercent !== undefined
+                    ? `Paused buffer at ${pausedPercent > 0 && pausedPercent < 0.01 ? "<0.01" : pausedPercent.toFixed(2)}%.`
+                    : "Freeze the display while the connection continues receiving messages."}
+                </p>
+              )}
               {paused && (
                 <p className="text-xs text-muted-foreground">
                   Resume to apply the latest updates and select messages.
@@ -377,50 +477,19 @@ export function WorkspaceLive({
           </HoverCard>
         </div>
         {latest.connected && (
-          <form action={changeConnection}>
-            <Button
-              type="submit"
-              variant="outline"
-              disabled={connecting}
-              name="operation"
-              value="disconnect"
-            >
+          <form action={disconnect}>
+            <SubmitButton variant="outline" disabled={disconnecting}>
               Disconnect
-            </Button>
+            </SubmitButton>
           </form>
         )}
       </ScreenHeader>
-      {(readError ||
-        startError ||
-        connectionError ||
-        (!data.connected && openError)) && (
+      {(readError || startError || connectionError) && (
         <Alert variant="destructive">
           <AlertDescription>
-            {readError || startError || connectionError || openError}
+            {readError || startError || connectionError}
           </AlertDescription>
         </Alert>
-      )}
-      {!data.connected && !opening && (
-        <Card className="mb-4 max-w-xl">
-          <CardHeader>
-            <CardTitle>Connect to {profile.name}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <form className="form-stack" action={changeConnection}>
-              <CredentialFields
-                secure={secure}
-                includePassword={Boolean(profile.username)}
-                hasSavedPassword={profile.hasSavedPassword}
-                profile={profile}
-              />
-              <div className="actions">
-                <Button type="submit" disabled={connecting}>
-                  Connect
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
       )}
       <div className="live-workbench-layout">
         <Card
@@ -429,16 +498,27 @@ export function WorkspaceLive({
           role="region"
           aria-labelledby="live-topics-title"
         >
-          <CardHeader>
+          <CardHeader className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1">
               <CardTitle id="live-topics-title" role="heading" aria-level={2}>
                 Topics
               </CardTitle>
               <PanelInfo title="Topics">
-                Browse the topics seen on this connection. Select a topic to
-                open its latest payload and recent message history.
+                Each topic shows a preview of its latest message. Select a topic
+                to inspect the full capture and message history.
               </PanelInfo>
             </div>
+            <Composer
+              profileId={profile.id}
+              connected={latest.canPublish}
+              topic={publishTopic}
+              onTopicChange={setPublishTopic}
+              onPublished={(path) => {
+                if (paused) return
+                setSelection({ path })
+                setSelectedMessage(undefined)
+              }}
+            />
           </CardHeader>
           <CardContent className="live-workbench-pane-content">
             {topics.length > 0 ? (
@@ -446,6 +526,7 @@ export function WorkspaceLive({
                 host={profile.host}
                 topics={topics}
                 search={query}
+                preferences={topicPreferences}
                 selectedPath={selection?.path}
                 selectionPaused={paused}
                 onSelect={(path, id) => {
@@ -456,14 +537,16 @@ export function WorkspaceLive({
               />
             ) : (
               <Empty
+                icon={Network}
                 title={
                   data.topics.length ? "No matching topics" : "No messages yet"
                 }
               >
-                {!data.topics.length &&
-                  (data.connected
+                {data.topics.length
+                  ? "Clear or change the topic filter."
+                  : data.connected
                     ? "Topics appear as subscribed messages arrive."
-                    : "Connect to see live topics.")}
+                    : "Connect to see live topics."}
               </Empty>
             )}
           </CardContent>
@@ -546,6 +629,7 @@ export function WorkspaceLive({
                     <MessagePayload
                       key={`live-payload:${selected.id}`}
                       message={live}
+                      previous={selected.previousPayload}
                     />
                     <PayloadSchema
                       key={selected.id}
@@ -554,10 +638,13 @@ export function WorkspaceLive({
                       }
                       profilePath={profilePath}
                       messagePath={`${root}/payloads/${selected.id}`}
+                      topic={selected.topic}
                     />
                   </>
+                ) : loadingTopic ? (
+                  <ContentSkeleton label="Loading payload" />
                 ) : (
-                  <Empty title="Select a topic">
+                  <Empty title="Select a topic" icon={CodeXml}>
                     Select a topic to see its latest payload.
                   </Empty>
                 )}
@@ -567,6 +654,7 @@ export function WorkspaceLive({
           <RecentTopicMessages
             key={selectedId}
             topic={selected}
+            loadingTopic={loadingTopic}
             message={recent}
             selectedSequence={selectedMessage}
             selectionPaused={paused}
@@ -574,19 +662,6 @@ export function WorkspaceLive({
           />
         </div>
       </div>
-      <Composer
-        profileId={profile.id}
-        profileName={profile.name}
-        connected={latest.canPublish}
-        topic={publishTopic}
-        onTopicChange={setPublishTopic}
-        onPublished={(path) => {
-          if (paused) return
-          setSelection({ path })
-          setSelectedMessage(undefined)
-        }}
-        savedTemplates={savedTemplates}
-      />
     </section>
   )
 }

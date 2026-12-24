@@ -1,27 +1,19 @@
-import { Plus } from "lucide-react"
-import Link from "next/link"
+import { Cable, FolderOpen } from "lucide-react"
 import { connection } from "next/server"
-import { Button } from "@/components/ui/button"
 import {
-  ProfileForm,
-  ProfileRowAction,
+  NewProfile,
+  ProfileCard,
   WorkspaceControls,
 } from "@/components/live/profiles"
+import { Empty, ScreenHeader } from "@/components/workbench/ui"
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
-import {
-  Empty,
-  GlassDialog,
-  ScreenHeader,
-  Status,
-} from "@/components/workbench/ui"
-import { brokerTransports } from "@/lib/broker-endpoint"
+  Empty as EmptyState,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
 import { listProfiles, withDatabase } from "@/server/workbench/profiles"
 import { connectionStatus } from "@/server/workbench/broker"
 import {
@@ -53,6 +45,13 @@ export default async function Page() {
       ...profile,
       connection: connectionStatus(profile.id),
     }))
+  const addConnection = active && (
+    <NewProfile
+      key={active.id}
+      workspaceId={active.id}
+      workspaceName={active.name}
+    />
+  )
   return (
     <section className="page-content connections-page">
       <ScreenHeader
@@ -66,92 +65,36 @@ export default async function Page() {
         />
       </ScreenHeader>
       {!active || !current ? (
-        <Empty title="Open a workspace">
+        <Empty title="Open a workspace" icon={FolderOpen}>
           Create a workspace to save broker connections.
         </Empty>
-      ) : (
+      ) : profiles.length ? (
         <>
           <div className="actions workspace-profile-toolbar">
             <h2>Connections</h2>
-            <GlassDialog
-              key={active.id}
-              title="New connection"
-              description={active.name}
-              className="connection-dialog"
-              trigger={
-                <Button>
-                  <Plus data-icon="inline-start" />
-                  New connection
-                </Button>
-              }
-            >
-              <ProfileForm workspaceId={active.id} />
-            </GlassDialog>
+            {addConnection}
           </div>
-          {profiles.length ? (
-            <div className="table-surface">
-              <Table className="data-table">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Host</TableHead>
-                    <TableHead>Protocol</TableHead>
-                    <TableHead>State</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {profiles.map((profile) => {
-                    const transport = brokerTransports[profile.transport]
-                    return (
-                      <TableRow key={profile.id}>
-                        <TableCell>
-                          <Link
-                            className="text-link"
-                            href={`/workbench/${profile.id}?open=1`}
-                          >
-                            {profile.name}
-                          </Link>
-                        </TableCell>
-                        <TableCell className="mono">
-                          {profile.host.includes(":")
-                            ? `[${profile.host}]`
-                            : profile.host}
-                          :{profile.port}
-                        </TableCell>
-                        <TableCell>
-                          {transport.websocket ? "WS" : "MQTT"}
-                          {transport.secure && " + TLS"}
-                        </TableCell>
-                        <TableCell>
-                          <Status
-                            tone={
-                              profile.connection.state === "connected"
-                                ? "good"
-                                : "neutral"
-                            }
-                          >
-                            {profile.connection.state}
-                          </Status>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <ProfileRowAction
-                            profile={profile}
-                            workspaceId={active.id}
-                          />
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          ) : (
-            <Empty title="No saved connections">
-              Add a broker to this workspace.
-            </Empty>
-          )}
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,23rem),1fr))] gap-3">
+            {profiles.map((profile) => (
+              <ProfileCard
+                key={profile.id}
+                profile={profile}
+                workspaceId={active.id}
+              />
+            ))}
+          </div>
         </>
+      ) : (
+        <EmptyState className="empty-state">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Cable aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>No saved connections</EmptyTitle>
+            <EmptyDescription>Add a broker to this workspace.</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>{addConnection}</EmptyContent>
+        </EmptyState>
       )}
     </section>
   )

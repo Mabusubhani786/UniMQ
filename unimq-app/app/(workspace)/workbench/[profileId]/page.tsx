@@ -1,24 +1,26 @@
+import { redirect } from "next/navigation"
+import { connection } from "next/server"
 import { WorkspaceLive } from "@/components/live/workspace-live"
 import { workspaceLive } from "@/server/workbench/broker"
-import { templates } from "@/server/workbench/preferences"
+import { preferences } from "@/server/workbench/preferences"
 import { profileForPage } from "../../profile-for-page"
 
 export default async function Page({
   params,
-  searchParams,
 }: {
   params: Promise<{ profileId: string }>
-  searchParams: Promise<{ open?: string | string[] }>
 }) {
+  await connection()
   const { profileId } = await params
   const profile = profileForPage(profileId)
+  const initial = workspaceLive(profileId)
+  if (!initial.connected) redirect("/connections")
   return (
     <WorkspaceLive
       key={profileId}
       profile={profile}
-      initial={workspaceLive(profileId)}
-      savedTemplates={templates(profileId)}
-      openConnection={(await searchParams).open === "1"}
+      initial={initial}
+      initialTopicPreferences={preferences()}
     />
   )
 }

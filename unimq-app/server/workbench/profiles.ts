@@ -53,6 +53,7 @@ interface ProfileRow {
   websocketSecretId: string | null
   reconnectEnabled: number
   cleanStart: number
+  allowPlaintext: number | null
   sessionExpiry: number | null
 }
 
@@ -67,10 +68,12 @@ const selection = sql`SELECT p.profile_id AS id, p.display_name AS name, p.curre
  p.lifecycle, r.host, r.port, r.transport, r.mqtt_version AS protocol, r.websocket_path AS websocketPath,
  r.client_id AS clientId, r.username, r.trust_set_id AS trustSetId, r.password_secret_id AS passwordSecretId,
  r.client_identity_id AS clientIdentityId, r.websocket_secret_id AS websocketSecretId,r.reconnect_enabled AS reconnectEnabled,r.clean_start AS cleanStart,r.session_expiry_s AS sessionExpiry,
- secret.opaque_handle AS passwordVaultHandle
+ secret.opaque_handle AS passwordVaultHandle,
+ json_extract(approval.value_json, '$') AS allowPlaintext
  FROM broker_profiles p JOIN profile_revisions r ON p.profile_id=r.profile_id AND p.current_revision=r.revision
  LEFT JOIN profile_secret_refs secret ON secret.profile_id=r.profile_id AND secret.secret_id=r.password_secret_id
-  AND secret.storage_kind='os_vault' AND secret.state='active'`
+  AND secret.storage_kind='os_vault' AND secret.state='active'
+ LEFT JOIN app_settings approval ON approval.setting_key='broker_plaintext:' || p.profile_id`
 
 export function getProfile(sqlite: Sqlite, profileId: string) {
   const row = drizzle(sqlite).get<ProfileRow>(
@@ -114,6 +117,7 @@ export function publicProfile(record: ProfileRow) {
     websocketPath,
     clientId,
     username,
+    allowPlaintext: record.allowPlaintext === 1,
     customCa: Boolean(trustSetId),
     hasSavedPassword: Boolean(savedPasswordHandle(record)),
     reconnect: Boolean(reconnectEnabled),
@@ -285,6 +289,23 @@ export function saveProfile(
             previous.transport === input.transport &&
             previous.websocketPath === websocketPath &&
             previous.username === (input.username ?? null)
+          const approvalKey = `broker_plaintext:${profileId}`
+          if (
+            !isSecure &&
+            (input.allowPlaintext ??
+              (sameTarget && previous?.allowPlaintext === 1))
+          ) {
+            sqlite
+              .prepare(
+                `INSERT INTO app_settings VALUES (?, 'true', 1, ?)
+              ON CONFLICT(setting_key) DO NOTHING`
+              )
+              .run(approvalKey, time)
+          } else {
+            sqlite
+              .prepare("DELETE FROM app_settings WHERE setting_key=?")
+              .run(approvalKey)
+          }
           const passwordSecretId =
             password === undefined
               ? sameTarget

@@ -152,7 +152,12 @@ export function GlassDialog({
               </div>
               <DialogClose
                 render={
-                  <Button variant="ghost" size="icon" aria-label="Close" />
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="hover:bg-transparent dark:hover:bg-transparent"
+                    aria-label="Close"
+                  />
                 }
               >
                 <X />
@@ -234,18 +239,20 @@ export function MetadataPreview({
 export function Empty({
   title,
   children,
+  icon: Icon = Info,
 }: {
   title: string
   children: ReactNode
+  icon?: typeof Info
 }) {
   return (
     <EmptyState className="empty-state">
       <EmptyHeader>
         <EmptyMedia variant="icon">
-          <Info className="size-3" aria-hidden="true" />
+          <Icon aria-hidden="true" />
         </EmptyMedia>
         <EmptyTitle>{title}</EmptyTitle>
-        <EmptyDescription>{children}</EmptyDescription>
+        {children && <EmptyDescription>{children}</EmptyDescription>}
       </EmptyHeader>
     </EmptyState>
   )

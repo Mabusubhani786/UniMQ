@@ -13,9 +13,13 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet"
 import { Button } from "@/components/ui/button"
+import { ContentSkeleton } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
+import { SubmitButton } from "@/components/ui/submit-button"
 import { startTransition, useActionState, useState } from "react"
 import { actionFailure, actionSuccess, api } from "./api"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { TruncatedText } from "@/components/ui/truncated-text"
 
 interface SavedSchema {
   id: string
@@ -30,10 +34,12 @@ export function PayloadSchema({
   profilePath,
   messagePath,
   available,
+  topic,
 }: {
   profilePath: string
   messagePath: string
   available: boolean
+  topic: string
 }) {
   const [inferred, setInferred] = useState("")
   const [search, setSearch] = useState("")
@@ -80,6 +86,7 @@ export function PayloadSchema({
     },
     ""
   )
+  const topicName = topic.split("/").filter(Boolean).at(-1) ?? topic
   const query = search.trim().toLowerCase()
   const matches = query
     ? inferred.split("\n").filter((line) => line.toLowerCase().includes(query))
@@ -102,28 +109,47 @@ export function PayloadSchema({
             type="button"
             variant="outline"
             size="sm"
-            disabled={!available}
+            disabled={!available || pending}
+            aria-busy={pending || undefined}
           />
         }
       >
+        {pending && !inferred && (
+          <Spinner data-icon="inline-start" aria-hidden="true" />
+        )}
         Infer JSON schema
       </SheetTrigger>
       <SheetContent className="live-payload-sheet gap-0 data-[side=right]:w-full motion-reduce:transition-none">
         <SheetHeader className="shrink-0 p-4 pr-14">
-          <SheetTitle>Inferred JSON schema</SheetTitle>
+          <SheetTitle className="min-w-0">
+            <TruncatedText text="Inferred JSON schema" />
+          </SheetTitle>
         </SheetHeader>
+        <div className="flex min-w-0 shrink-0 items-center justify-between gap-3 border-b border-border px-4 pb-3">
+          <TruncatedText
+            className="min-w-0 flex-1 font-mono text-xs font-medium"
+            text={topicName}
+            tooltipText={topic}
+            maxCharacters={40}
+          />
+          <GooeyInput
+            placeholder="Search schema"
+            value={search}
+            onValueChange={setSearch}
+            className="max-w-[60%] shrink-0 justify-end"
+            collapsedWidth={122}
+            expandedWidth={142}
+            expandedOffset={0}
+          />
+        </div>
         <ScrollArea
           className="flex-1"
           viewportProps={{ role: "region", "aria-label": "Schema tools" }}
         >
-          <div className="grid grid-cols-1 content-start gap-3 px-4 pb-4">
-            <GooeyInput
-              placeholder="Search schema"
-              value={search}
-              onValueChange={setSearch}
-              className="justify-self-start"
-            />
-            {pending && !inferred && <p role="status">Inferring schema…</p>}
+          <div className="grid grid-cols-1 content-start gap-3 p-4">
+            {pending && !inferred && (
+              <ContentSkeleton label="Loading inferred schema" />
+            )}
             {inferred && (
               <>
                 {query && (
@@ -164,8 +190,7 @@ export function PayloadSchema({
                       />
                     </Field>
                   </FieldGroup>
-                  <Button
-                    type="submit"
+                  <SubmitButton
                     name="operation"
                     value="save"
                     variant="outline"
@@ -173,11 +198,10 @@ export function PayloadSchema({
                     disabled={pending}
                   >
                     Save inferred schema
-                  </Button>
+                  </SubmitButton>
                 </>
               )}
-              <Button
-                type="submit"
+              <SubmitButton
                 name="operation"
                 value="list"
                 variant="outline"
@@ -185,7 +209,7 @@ export function PayloadSchema({
                 disabled={pending}
               >
                 Load saved schemas
-              </Button>
+              </SubmitButton>
               {schemas.length > 0 && (
                 <>
                   <FieldGroup className="gap-2">
@@ -202,15 +226,14 @@ export function PayloadSchema({
                       </NativeSelect>
                     </Field>
                   </FieldGroup>
-                  <Button
-                    type="submit"
+                  <SubmitButton
                     name="operation"
                     value="validate"
                     size="sm"
                     disabled={pending}
                   >
                     Validate live payload
-                  </Button>
+                  </SubmitButton>
                 </>
               )}
               {status && <p role="status">{status}</p>}

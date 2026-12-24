@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef } from "react"
+import { useEffect, useMemo, useRef } from "react"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import {
   TreeExpander,
@@ -12,17 +12,51 @@ import {
   TreeView,
 } from "@/components/ui/tree"
 import type { workspaceLive } from "@/server/workbench/broker"
+import {
+  defaultTopicPreferences,
+  type TopicPreferences,
+} from "@/lib/topic-preferences"
 
 type Topic = ReturnType<typeof workspaceLive>["topics"][number]
 type Branch = {
   key: string
   label: string
   topic?: Topic
+  activity?: Topic
   children: Map<string, Branch>
   topics: number
   messages: number
-  sequence: number
-  receivedAt: number
+}
+const topicCollator = new Intl.Collator(undefined, { numeric: true })
+
+function orderedChildren(node: Branch, order: TopicPreferences["topicOrder"]) {
+  const children = [...node.children.values()]
+  if (order === "default") return children
+  return children.sort((a, b) => {
+    const count =
+      order === "messages"
+        ? b.messages - a.messages
+        : order === "topics"
+          ? b.topics - a.topics
+          : 0
+    return (
+      count ||
+      topicCollator.compare(a.label, b.label) ||
+      a.key.localeCompare(b.key)
+    )
+  })
+}
+
+function autoExpandBranches(
+  node: Branch,
+  limit: TopicPreferences["autoExpand"],
+  expanded: string[]
+) {
+  for (const child of node.children.values()) {
+    if (!child.children.size) continue
+    if (limit === "all" || child.topics <= limit) expanded.push(child.key)
+    autoExpandBranches(child, limit, expanded)
+  }
 }
 
 function levels(topic: string) {
@@ -40,17 +74,11 @@ function buildTree(host: string, topics: Topic[]) {
     children: new Map(),
     topics: topics.length,
     messages: 0,
-    sequence: 0,
-    receivedAt: 0,
   }
   for (const topic of [...topics].sort((a, b) =>
     a.topic.localeCompare(b.topic)
   )) {
     root.messages += topic.messages
-    if (topic.sequence > root.sequence) {
-      root.sequence = topic.sequence
-      root.receivedAt = topic.receivedAt
-    }
     let node = root
     const path: string[] = []
     for (const level of levels(topic.topic)) {
@@ -63,16 +91,13 @@ function buildTree(host: string, topics: Topic[]) {
           children: new Map(),
           topics: 0,
           messages: 0,
-          sequence: 0,
-          receivedAt: 0,
         }
         node.children.set(level, child)
       }
       child.topics++
       child.messages += topic.messages
-      if (topic.sequence > child.sequence) {
-        child.sequence = topic.sequence
-        child.receivedAt = topic.receivedAt
+      if (!child.activity || topic.sequence > child.activity.sequence) {
+        child.activity = topic
       }
       node = child
     }
@@ -87,6 +112,7 @@ function TopicBranch({
   path,
   last,
   selectionPaused,
+  order,
   onSelect,
 }: {
   node: Branch
@@ -94,31 +120,45 @@ function TopicBranch({
   path: boolean[]
   last: boolean
   selectionPaused: boolean
+  order: TopicPreferences["topicOrder"]
   onSelect: (path: string, id?: string) => void
 }) {
-  const children = [...node.children.values()]
-  const row = useRef<HTMLButtonElement>(null)
-  const seen = useRef(0)
-  const { sequence, receivedAt } = node
+  const children = orderedChildren(node, order)
+  const activity = useRef<HTMLSpanElement>(null)
+  const label = useRef<HTMLSpanElement>(null)
+  const messageEnd = useRef<HTMLSpanElement>(null)
+  const { id, sequence, receivedAt } = node.activity ?? {}
+  const summary = node.topic?.summary
   useEffect(() => {
-    if (sequence <= seen.current) return
-    seen.current = sequence
-    const element = row.current
-    if (!element || Date.now() - receivedAt > 1200) return
-    const color = "color-mix(in oklab, var(--primary) 28%, transparent)"
+    const element = activity.current
+    const name = label.current
+    if (
+      !element ||
+      !name ||
+      !sequence ||
+      receivedAt === undefined ||
+      Date.now() - receivedAt > 1200
+    )
+      return
+    const start = name.getBoundingClientRect()
+    const end = messageEnd.current?.getBoundingClientRect()
+    const contentWidth =
+      Math.max(start.right, end?.right ?? start.right) - start.left
+    const width = `calc(${contentWidth}px + 0.5rem)`
+    const color = "color-mix(in oklab, var(--primary) 24%, transparent)"
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches
-    element.animate(
+    const flash = element.animate(
       [
-        { backgroundColor: color },
-        { backgroundColor: reduced ? color : "transparent" },
+        { width, backgroundColor: color },
+        { width, backgroundColor: reduced ? color : "transparent" },
       ],
       { duration: reduced ? 800 : 650, easing: "ease-out" }
     )
-  }, [sequence, receivedAt])
+    return () => flash.cancel()
+  }, [id, sequence, receivedAt])
   return (
     <TreeNode nodeId={node.key} level={level} parentPath={path} isLast={last}>
       <TreeNodeTrigger
-        ref={row}
         hasChildren={children.length > 0}
         className="mono justify-start"
         aria-label={node.topic?.topic ?? node.label}
@@ -129,15 +169,39 @@ function TopicBranch({
         }}
       >
         <TreeExpander hasChildren={children.length > 0} />
-        <TreeLabel className="flex-none overflow-visible font-medium whitespace-nowrap">
-          {node.label}
-        </TreeLabel>
-        {children.length > 0 && (
-          <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">
-            {node.topics} {node.topics === 1 ? "topic" : "topics"} ·{" "}
-            {node.messages} {node.messages === 1 ? "message" : "messages"}
+        <span className="relative isolate flex min-w-0 flex-1 items-baseline gap-1 px-1">
+          <span
+            ref={activity}
+            data-topic-activity=""
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 -z-10 w-0 max-w-full rounded-[5px]"
+          />
+          <span ref={label} className="inline-flex shrink-0">
+            <TreeLabel className="flex-none overflow-visible font-medium whitespace-nowrap">
+              {node.label}
+            </TreeLabel>
           </span>
-        )}
+          {summary && (
+            <span className="min-w-0 flex-1 text-xs text-muted-foreground [contain:inline-size]">
+              <span
+                ref={messageEnd}
+                data-topic-preview=""
+                className="inline-block max-w-full truncate align-bottom"
+              >
+                = {summary}
+              </span>
+            </span>
+          )}
+          {!node.topic && children.length > 0 && (
+            <span
+              ref={messageEnd}
+              className="ml-auto shrink-0 text-xs whitespace-nowrap text-muted-foreground"
+            >
+              {node.topics} {node.topics === 1 ? "topic" : "topics"} ·{" "}
+              {node.messages} {node.messages === 1 ? "message" : "messages"}
+            </span>
+          )}
+        </span>
       </TreeNodeTrigger>
       <TreeNodeContent hasChildren={children.length > 0}>
         {children.map((child, index) => (
@@ -148,6 +212,7 @@ function TopicBranch({
             path={level === 0 ? [] : [...path, last]}
             last={index === children.length - 1}
             selectionPaused={selectionPaused}
+            order={order}
             onSelect={onSelect}
           />
         ))}
@@ -162,6 +227,7 @@ export function TopicTree({
   search,
   selectedPath,
   selectionPaused = false,
+  preferences = defaultTopicPreferences,
   onSelect,
 }: {
   host: string
@@ -169,10 +235,13 @@ export function TopicTree({
   search: string
   selectedPath?: string
   selectionPaused?: boolean
+  preferences?: TopicPreferences
   onSelect: (path: string, id?: string) => void
 }) {
-  const root = buildTree(host, topics)
+  const root = useMemo(() => buildTree(host, topics), [host, topics])
   const expanded = ["broker"]
+  if (preferences.autoExpand !== 0)
+    autoExpandBranches(root, preferences.autoExpand, expanded)
   if (search) {
     const first = topics[0]
     const ancestors = first ? levels(first.topic) : []
@@ -188,20 +257,21 @@ export function TopicTree({
       viewportProps={{ role: "region", "aria-label": "Observed topics" }}
     >
       <TreeProvider
-        defaultExpandedIds={expanded}
+        autoExpandedIds={expanded}
         selectedIds={
           selectedPath === undefined ? [] : [`topic:${selectedPath}`]
         }
         indent={14}
         showIcons={false}
       >
-        <TreeView className="w-max min-w-full p-0">
+        <TreeView className="w-min min-w-full p-0">
           <TopicBranch
             node={root}
             level={0}
             path={[]}
             last
             selectionPaused={selectionPaused}
+            order={preferences.topicOrder}
             onSelect={onSelect}
           />
         </TreeView>

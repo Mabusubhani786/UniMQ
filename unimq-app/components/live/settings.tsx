@@ -13,30 +13,87 @@ import { FieldGroup, FieldSet, FieldLegend } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import { Button } from "@/components/ui/button"
-import { Database, Upload } from "lucide-react"
-import { Empty, Status } from "@/components/workbench/ui"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import { SheetFooter } from "@/components/ui/sheet"
+import { Spinner } from "@/components/ui/spinner"
+import { SettingsCombobox } from "./settings-combobox"
+import { Database, FolderOpen } from "lucide-react"
+import { Empty } from "@/components/workbench/ui"
 import { useTheme } from "next-themes"
-import { useActionState } from "react"
+import { useActionState, useId, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { commands, type Shortcuts } from "@/lib/shortcuts"
+import {
+  autoExpandOptions,
+  publishTopicPreferences,
+  topicOrderOptions,
+  type TopicPreferences,
+} from "@/lib/topic-preferences"
 import { actionFailure, actionSuccess, api } from "./api"
+
+type Appearance = TopicPreferences & { theme: string }
+
+const themeOptions = [
+  { value: "system", label: "System" },
+  { value: "dark", label: "Dark" },
+  { value: "light", label: "Light" },
+]
+const orderLabels = {
+  default: "Default",
+  alphabetical: "A–Z",
+  messages: "Most messages",
+  topics: "Most topics",
+}
+const shortcutOptions = [
+  { value: "", label: "Disabled" },
+  { value: "Mod+K", label: "Ctrl or ⌘ + K" },
+  ...Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ", (letter) => ({
+    value: `Mod+Shift+${letter}`,
+    label: `Ctrl or ⌘ + Shift + ${letter}`,
+  })),
+]
+
+function FooterSubmit({
+  form,
+  busy,
+  disabled,
+  children,
+}: {
+  form: string
+  busy: boolean
+  disabled?: boolean
+  children: string
+}) {
+  return (
+    <Button
+      type="submit"
+      form={form}
+      disabled={disabled || busy}
+      aria-busy={busy || undefined}
+    >
+      {busy && <Spinner data-icon="inline-start" aria-hidden="true" />}
+      {children}
+    </Button>
+  )
+}
 
 export function WorkspaceSettings({
   profiles,
   initialTheme,
+  initialTopicPreferences,
   initialWorkspaces,
   initialShortcuts,
   activeWorkspaceId,
 }: {
   profiles: { id: string; name: string }[]
   initialTheme: string
+  initialTopicPreferences: TopicPreferences
   initialShortcuts: Shortcuts
   activeWorkspaceId?: string
   initialWorkspaces: {
@@ -48,23 +105,39 @@ export function WorkspaceSettings({
 }) {
   const router = useRouter()
   const { setTheme } = useTheme()
-  const [status, submit, pending] = useActionState(
-    async (_: string, fields: FormData) => {
-      try {
-        const theme = String(fields.get("theme"))
-        await api("/settings", {
-          method: "PUT",
-          body: JSON.stringify({ theme }),
-        })
-        setTheme(theme)
-        actionSuccess("Theme saved")
-        return ""
-      } catch (error) {
-        return actionFailure("Couldn’t save theme", error)
-      }
-    },
-    ""
+  const id = useId()
+  const [tab, setTab] = useState("appearance")
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(
+    activeWorkspaceId ?? null
   )
+  const selectedWorkspace = initialWorkspaces.find(
+    ({ id }) => id === selectedWorkspaceId
+  )
+  const [creatingWorkspace, setCreatingWorkspace] = useState(false)
+  const [shortcuts, setShortcuts] = useState(initialShortcuts)
+  const [appearance, setAppearance] = useState<Appearance>({
+    ...initialTopicPreferences,
+    theme: initialTheme,
+  })
+  const [savingAppearance, saveAppearance] = useTransition()
+
+  function updateAppearance(update: Partial<Appearance>) {
+    if (savingAppearance) return
+    saveAppearance(async () => {
+      try {
+        const saved = await api<Appearance>("/settings", {
+          method: "PUT",
+          body: JSON.stringify(update),
+        })
+        setAppearance(saved)
+        if (update.theme !== undefined) setTheme(saved.theme)
+        publishTopicPreferences(saved)
+        actionSuccess("Appearance saved")
+      } catch (error) {
+        actionFailure("Couldn’t save appearance", error)
+      }
+    })
+  }
   const [shortcutStatus, saveShortcuts, savingShortcuts] = useActionState(
     async (_: string, fields: FormData) => {
       try {
@@ -182,7 +255,7 @@ export function WorkspaceSettings({
         </CardDescription>
       </CardHeader>
       <CardContent className="settings-content">
-        <form action={transfer} className="form-stack">
+        <form id={`${id}-transfer`} action={transfer} className="form-stack">
           <FieldGroup>
             <Label>
               Import workspace
@@ -194,165 +267,221 @@ export function WorkspaceSettings({
               />
             </Label>
           </FieldGroup>
-          <Button variant="outline" type="submit" disabled={transferring}>
-            <Upload data-icon="inline-start" />
-            Import config
-          </Button>
         </form>
         {transferStatus && <p role="status">{transferStatus}</p>}
       </CardContent>
     </Card>
   )
   return (
-    <div className="form-stack">
-      <Tabs
-        defaultValue="workspaces"
-        orientation="vertical"
-        className="settings-layout"
+    <Tabs
+      value={tab}
+      onValueChange={(value) => setTab(String(value))}
+      className="min-h-0 flex-1 gap-0"
+    >
+      <ScrollArea
+        className="min-h-0 flex-1"
+        viewportProps={{ "aria-label": "Settings content" }}
       >
-        <TabsList variant="line" aria-label="Settings sections">
-          <TabsTrigger value="workspaces">Workspaces</TabsTrigger>
-          <TabsTrigger value="appearance">Appearance</TabsTrigger>
-          <TabsTrigger value="shortcuts">Keyboard shortcuts</TabsTrigger>
-          <TabsTrigger value="storage">Local storage</TabsTrigger>
-          <TabsTrigger value="transfer">Import workspace</TabsTrigger>
-        </TabsList>
-        <TabsContent value="workspaces">
-          <div className="settings-content">
-            <Card>
-              <CardHeader>
-                <CardTitle>Saved workspaces</CardTitle>
-                <CardDescription>
-                  {initialWorkspaces.length} local workspaces
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                {initialWorkspaces.length ? (
-                  <form action={open}>
-                    <ul className="workspace-list">
-                      {initialWorkspaces.map((workspace) => (
-                        <li key={workspace.id}>
-                          <div>
-                            <strong>{workspace.name}</strong>{" "}
-                            {workspace.id === activeWorkspaceId && (
-                              <Status tone="good">Active</Status>
-                            )}
-                            <p className="muted">
-                              {workspace.profileCount} broker profiles
-                              {workspace.activeProfile
-                                ? ` · Broker: ${profiles.find((profile) => profile.id === workspace.activeProfile)?.name ?? "Unavailable"}`
-                                : ""}
-                            </p>
-                          </div>
-                          <Button
-                            type="submit"
-                            name="workspace"
-                            value={workspace.id}
-                            variant="outline"
-                            disabled={opening}
-                          >
-                            Open workspace
-                          </Button>
-                        </li>
-                      ))}
-                    </ul>
-                    {openStatus && <p role="alert">{openStatus}</p>}
-                  </form>
-                ) : (
-                  <Empty title="No saved workspaces">
-                    Save a workspace to group your broker profiles.
-                  </Empty>
-                )}
-              </CardContent>
-            </Card>
-            <Collapsible>
-              <CollapsibleTrigger render={<Button variant="outline" />}>
-                New workspace
-              </CollapsibleTrigger>
-              <CollapsibleContent>
-                <form
-                  className="settings-form form-stack"
-                  action={createWorkspace}
-                >
-                  <Label>
-                    Name
-                    <Input name="name" required maxLength={256} />
-                  </Label>
-                  <FieldSet>
-                    <FieldLegend>Broker profiles</FieldLegend>
-                    {profiles.map((profile) => (
-                      <Label className="checkbox-field" key={profile.id}>
-                        <Checkbox value={profile.id} name="profiles" />{" "}
-                        {profile.name}
-                      </Label>
-                    ))}
-                  </FieldSet>
-                  <Button type="submit" disabled={saving}>
-                    Save workspace
-                  </Button>
-                  {workspaceStatus && <p role="status">{workspaceStatus}</p>}
-                </form>
-              </CollapsibleContent>
-            </Collapsible>
-            {storage}
-            {configuration}
-          </div>
-        </TabsContent>
-        <TabsContent value="appearance">
-          {" "}
-          <form className="settings-form form-stack" action={submit}>
-            <h2>Appearance</h2>
-            <Label>
-              Theme
-              <NativeSelect defaultValue={initialTheme} name="theme">
-                <NativeSelectOption value="system">System</NativeSelectOption>
-                <NativeSelectOption value="dark">Dark</NativeSelectOption>
-                <NativeSelectOption value="light">Light</NativeSelectOption>
-              </NativeSelect>
-            </Label>
-            <Button type="submit" disabled={pending}>
-              Save appearance
-            </Button>
-            {status && <p role="status">{status}</p>}
-          </form>
-        </TabsContent>
-        <TabsContent value="shortcuts">
-          {" "}
-          <form className="settings-form form-stack" action={saveShortcuts}>
-            <h2>Keyboard shortcuts</h2>
-            {Object.entries(commands).map(([command, label]) => (
-              <Label key={command}>
-                {label}
-                <NativeSelect
-                  name={command}
-                  defaultValue={
-                    initialShortcuts[command as keyof Shortcuts] ?? ""
-                  }
-                >
-                  <NativeSelectOption value="">Disabled</NativeSelectOption>
-                  <NativeSelectOption value="Mod+K">
-                    Ctrl or ⌘ + K
-                  </NativeSelectOption>
-                  {Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ").map((letter) => (
-                    <NativeSelectOption
-                      key={letter}
-                      value={`Mod+Shift+${letter}`}
+        <div className="grid gap-3 p-4">
+          <TabsList
+            variant="line"
+            className="grid w-full grid-cols-3 gap-y-2 group-data-horizontal/tabs:h-auto sm:grid-cols-5 [&>[data-slot=tabs-trigger]]:h-8"
+            aria-label="Settings sections"
+          >
+            <TabsTrigger value="appearance">Appearance</TabsTrigger>
+            <TabsTrigger value="workspaces">Workspaces</TabsTrigger>
+            <TabsTrigger value="shortcuts">Shortcuts</TabsTrigger>
+            <TabsTrigger value="storage">Local storage</TabsTrigger>
+            <TabsTrigger value="transfer">Import</TabsTrigger>
+          </TabsList>
+          <TabsContent value="workspaces">
+            <div className="settings-content">
+              <Card>
+                <CardHeader>
+                  <CardTitle>Saved workspaces</CardTitle>
+                  <CardDescription>
+                    {initialWorkspaces.length} local workspaces
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  {initialWorkspaces.length ? (
+                    <form
+                      id={`${id}-open-workspace`}
+                      action={open}
+                      className="grid gap-2"
                     >
-                      Ctrl or ⌘ + Shift + {letter}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              </Label>
+                      <SettingsCombobox
+                        label="Workspace"
+                        name="workspace"
+                        options={initialWorkspaces.map(({ id, name }) => ({
+                          value: id,
+                          label: name,
+                        }))}
+                        value={selectedWorkspaceId}
+                        onChange={setSelectedWorkspaceId}
+                        disabled={opening}
+                      />
+                      {selectedWorkspace && (
+                        <p className="muted">
+                          {selectedWorkspace.profileCount} broker profiles
+                          {selectedWorkspace.activeProfile
+                            ? ` · Broker: ${profiles.find(({ id }) => id === selectedWorkspace.activeProfile)?.name ?? "Unavailable"}`
+                            : ""}
+                          {selectedWorkspace.id === activeWorkspaceId &&
+                            " · Active"}
+                        </p>
+                      )}
+                      {openStatus && <p role="alert">{openStatus}</p>}
+                    </form>
+                  ) : (
+                    <Empty title="No saved workspaces" icon={FolderOpen}>
+                      Save a workspace to group your broker profiles.
+                    </Empty>
+                  )}
+                </CardContent>
+              </Card>
+              <Collapsible
+                open={creatingWorkspace}
+                onOpenChange={setCreatingWorkspace}
+              >
+                <CollapsibleTrigger render={<Button variant="outline" />}>
+                  New workspace
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <form
+                    className="settings-form form-stack"
+                    id={`${id}-create-workspace`}
+                    action={createWorkspace}
+                  >
+                    <Label>
+                      Name
+                      <Input name="name" required maxLength={256} />
+                    </Label>
+                    <FieldSet>
+                      <FieldLegend>Broker profiles</FieldLegend>
+                      {profiles.map((profile) => (
+                        <Label className="checkbox-field" key={profile.id}>
+                          <Checkbox value={profile.id} name="profiles" />{" "}
+                          {profile.name}
+                        </Label>
+                      ))}
+                    </FieldSet>
+                    {workspaceStatus && <p role="status">{workspaceStatus}</p>}
+                  </form>
+                </CollapsibleContent>
+              </Collapsible>
+            </div>
+          </TabsContent>
+          <TabsContent value="appearance">
+            <div
+              className="settings-form form-stack"
+              aria-busy={savingAppearance || undefined}
+            >
+              <FieldGroup className="gap-3">
+                <SettingsCombobox
+                  label="Theme"
+                  options={themeOptions}
+                  value={appearance.theme}
+                  onChange={(theme) => updateAppearance({ theme })}
+                  disabled={savingAppearance}
+                />
+                <SettingsCombobox
+                  label="Auto Expand"
+                  options={autoExpandOptions.map((option) => ({
+                    value: String(option),
+                    label:
+                      option === 0
+                        ? "Off"
+                        : option === "all"
+                          ? "All branches"
+                          : `≤ ${option} ${option === 1 ? "topic" : "topics"}`,
+                  }))}
+                  value={String(appearance.autoExpand)}
+                  onChange={(value) => {
+                    const autoExpand = autoExpandOptions.find(
+                      (option) => String(option) === value
+                    )
+                    if (autoExpand !== undefined)
+                      updateAppearance({ autoExpand })
+                  }}
+                  disabled={savingAppearance}
+                />
+                <SettingsCombobox
+                  label="Topic Order"
+                  options={topicOrderOptions.map((value) => ({
+                    value,
+                    label: orderLabels[value],
+                  }))}
+                  value={appearance.topicOrder}
+                  onChange={(value) => {
+                    const topicOrder = topicOrderOptions.find(
+                      (option) => option === value
+                    )
+                    if (topicOrder) updateAppearance({ topicOrder })
+                  }}
+                  disabled={savingAppearance}
+                />
+              </FieldGroup>
+              {savingAppearance && <Spinner aria-label="Saving appearance" />}
+            </div>
+          </TabsContent>
+          <TabsContent value="shortcuts">
+            <form
+              id={`${id}-shortcuts`}
+              className="settings-form form-stack"
+              action={saveShortcuts}
+            >
+              {Object.entries(commands).map(([command, label]) => (
+                <SettingsCombobox
+                  key={command}
+                  label={label}
+                  name={command}
+                  options={shortcutOptions}
+                  value={shortcuts[command as keyof Shortcuts] ?? ""}
+                  onChange={(value) =>
+                    setShortcuts((current) => ({
+                      ...current,
+                      [command as keyof Shortcuts]: value || undefined,
+                    }))
+                  }
+                  disabled={savingShortcuts}
+                />
+              ))}
+              {shortcutStatus && <p role="status">{shortcutStatus}</p>}
+            </form>
+          </TabsContent>
+          <TabsContent value="storage">{storage}</TabsContent>
+          <TabsContent value="transfer">{configuration}</TabsContent>
+        </div>
+      </ScrollArea>
+      {tab !== "appearance" && tab !== "storage" && (
+        <SheetFooter className="shrink-0 border-t px-4 py-3 sm:flex-row sm:justify-end">
+          {tab === "workspaces" &&
+            (creatingWorkspace ? (
+              <FooterSubmit form={`${id}-create-workspace`} busy={saving}>
+                Save workspace
+              </FooterSubmit>
+            ) : (
+              <FooterSubmit
+                form={`${id}-open-workspace`}
+                busy={opening}
+                disabled={!selectedWorkspace}
+              >
+                Open workspace
+              </FooterSubmit>
             ))}
-            <Button type="submit" disabled={savingShortcuts}>
+          {tab === "shortcuts" && (
+            <FooterSubmit form={`${id}-shortcuts`} busy={savingShortcuts}>
               Save shortcuts
-            </Button>
-            {shortcutStatus && <p role="status">{shortcutStatus}</p>}
-          </form>
-        </TabsContent>
-        <TabsContent value="storage">{storage}</TabsContent>
-        <TabsContent value="transfer">{configuration}</TabsContent>
-      </Tabs>
-    </div>
+            </FooterSubmit>
+          )}
+          {tab === "transfer" && (
+            <FooterSubmit form={`${id}-transfer`} busy={transferring}>
+              Import config
+            </FooterSubmit>
+          )}
+        </SheetFooter>
+      )}
+    </Tabs>
   )
 }

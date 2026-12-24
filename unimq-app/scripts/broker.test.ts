@@ -16,7 +16,7 @@ import { passwordVault } from "../server/workbench/password-vault.ts"
 import { withDatabase } from "../server/workbench/profiles.ts"
 
 test(
-  "broker E2E saves the selected target, isolates live topics, and preserves automation",
+  "broker E2E saves the selected target, isolates live topics, and publishes messages",
   { timeout: 45000 },
   async (t) => {
     const external = process.env.UNIMQ_TEST_BROKER_PORT
@@ -283,121 +283,8 @@ test(
           "disconnected",
           0,
         ])
-        assert.equal((await json("/routing", 200)).enabled, false)
-        await json("/routing", 200, "PUT", { enabled: true })
-        const queue = await json("/routing/queues", 201, "POST", {
-          name: "Matched events",
-          maxEntries: 2,
-          maxBytes: 4096,
-        })
-        const routeTopic = `${namespace}/routes`
-        await json(`${b}/subscriptions`, 201, "POST", {
-          filter: routeTopic,
-          qos: 1,
-        })
-        const rule = {
-          name: "Only ready events",
-          profileId,
-          queueId: queue.id,
-          filter: routeTopic,
-          predicate: { pointer: "/status", literal: '"ready"' },
-          enabled: true,
-        }
-        assert.equal(
-          (
-            await request("/routing/rules", "POST", {
-              ...rule,
-              predicate: { pointer: "invalid", literal: "true" },
-            })
-          ).status,
-          400
-        )
-        await json("/routing/rules", 201, "POST", rule)
-        for (const message of [
-          { status: "ignored", n: 0 },
-          { status: "ready", n: 1 },
-          { status: "ready", n: 2 },
-          { status: "ready", n: 3 },
-        ])
-          await peer.publishAsync(routeTopic, JSON.stringify(message), {
-            qos: 1,
-          })
-        let routing
-        for (let i = 0; i < 100; i++) {
-          routing = await json("/routing", 200)
-          if (routing.attempts.length === 3) break
-          await delay(20)
-        }
-        assert.deepEqual(
-          routing.attempts
-            .map((attempt: { state: string }) => attempt.state)
-            .sort(),
-          ["enqueued", "enqueued", "failed"]
-        )
-        const head = `/routing/queues/${queue.id}/head`
-        for (const n of [1, 2]) {
-          const entry = await json(head, 200)
-          assert.equal(entry.profileId, rule.profileId)
-          assert.deepEqual(
-            JSON.parse(Buffer.from(entry.base64, "base64").toString()),
-            { status: "ready", n }
-          )
-          assert.equal(
-            (await request(`${head}/${entry.id}`, "DELETE")).status,
-            204
-          )
-          assert.equal(
-            (await request(`${head}/${entry.id}`, "DELETE")).status,
-            409
-          )
-        }
-        assert.equal(await json(head, 200), null)
-        assert.equal((await json("/scheduler", 200)).enabled, false)
-        await json("/scheduler", 200, "PUT", { enabled: true })
-        const scheduledTopic = `${namespace}/scheduled`
-        const scheduledPayloads: Buffer[] = []
-        peer.on("message", (receivedTopic, payload) => {
-          if (receivedTopic === scheduledTopic) scheduledPayloads.push(payload)
-        })
-        await peer.subscribeAsync(scheduledTopic, { qos: 1 })
-        const intent = {
-          profileId: rule.profileId,
-          topic: scheduledTopic,
-          qos: 1,
-          retain: false,
-          encoding: "base64",
-          payload: emitted.toString("base64"),
-          timezone: "UTC",
-        }
-        const job = await json("/scheduler/jobs", 201, "POST", {
-          ...intent,
-          dueAt: Date.now() + 1500,
-        })
-        const canceled = await json("/scheduler/jobs", 201, "POST", {
-          ...intent,
-          dueAt: Date.now() + 1500,
-        })
-        assert.equal(
-          (await request(`/scheduler/jobs/${canceled.id}`, "DELETE")).status,
-          204
-        )
-        let jobResult
-        for (let i = 0; i < 100; i++) {
-          jobResult = (await json("/scheduler", 200)).records.find(
-            (row: { id: string }) => row.id === job.id
-          )
-          if (jobResult.state === "completed" && scheduledPayloads.length) break
-          await delay(50)
-        }
-        assert.equal(jobResult.state, "completed")
-        assert(jobResult.publishOperationId)
-        assert.deepEqual(scheduledPayloads, [emitted])
-        assert.equal(
-          (await json("/scheduler", 200)).records.find(
-            (row: { id: string }) => row.id === canceled.id
-          ).state,
-          "canceled"
-        )
+        for (const feature of ["/embedded-broker", "/routing", "/scheduler"])
+          assert.equal((await request(feature)).status, 404)
         if (external === undefined) {
           const settings = await json("/workspaces", 201, "POST", {
             name: "Connections only",
@@ -454,9 +341,8 @@ test(
             false
           )
           await json(`${path}/connection`, 200, "DELETE")
-          const reopened = await json(`${path}/connect`, 200, "POST", {
-            allowPlaintext: true,
-          })
+          assert.equal(connected.profile.allowPlaintext, true)
+          const reopened = await json(`${path}/connect`, 200, "POST", {})
           assert.equal(reopened.state, "connected")
           await json(`${path}/connection`, 200, "DELETE")
           const candidate = await json(`${path}/connect`, 200, "POST", {
@@ -467,6 +353,7 @@ test(
           assert.equal(candidate.state, "connected")
           const savedAgain = await json(path, 200)
           assert.equal(savedAgain.hasSavedPassword, true)
+          assert.equal(savedAgain.allowPlaintext, true)
           assert.equal(savedAgain.revision, connected.profile.revision + 1)
           assert.equal(
             JSON.stringify(savedAgain).includes("fixture-password"),
@@ -523,6 +410,7 @@ test(
           const selected = await json(`${path}/live?selected=${topicId}`, 200)
           assert.equal(selected.selected.payload.text, retained)
           assert.equal(selected.selected.retained, true)
+          assert.equal(selected.selected.previousPayload, null)
           assert.equal(
             (
               await request(`${path}/live`, "POST", {
@@ -547,6 +435,7 @@ test(
             1
           )
           assert.equal(live.selected.payload.text, "updated")
+          assert.equal(live.topics.find(normalTopic)?.summary, "updated")
           const sequenceBeforeBurst = live.sequence
           const generationBeforeBurst = live.generationId
           const liveUrl = `${path}/live?selected=${live.selected.id}`
@@ -577,6 +466,11 @@ test(
             await delay(20)
           }
           assert.equal(live.selected.recent.length, 20)
+          assert.equal(live.topics.find(normalTopic)?.summary, '{"value":23}')
+          assert.deepEqual(live.selected.previousPayload, {
+            text: '{"value":22}',
+            json: '{"value":22}',
+          })
           assert.equal(live.generationId, generationBeforeBurst)
           assert.equal(live.sequence - sequenceBeforeBurst, 25)
           assert.ok(live.bufferUsage > 0 && live.bufferUsage <= 100)
@@ -594,6 +488,10 @@ test(
           )
           assert.equal(earlier.selected.tree.children[0].text, "4")
           assert.equal(earlier.selected.live.tree.children[0].text, "23")
+          assert.deepEqual(
+            earlier.selected.previousPayload,
+            live.selected.previousPayload
+          )
           assert.equal((await request(exportPath, "DELETE")).status, 204)
           const records = await captured
           assert.equal(records.length, 25)
@@ -627,6 +525,43 @@ test(
           assert.equal(live.selected.payload.json, largeJson)
           assert.equal(live.selected.tree.children[1].children[0].text, "1.0")
 
+          assert.equal(live.canPublish, true)
+          const publishTopic = `${namespace}/workspace/publish`
+          await peer.subscribeAsync(publishTopic)
+          const received: string[] = []
+          const capturePublish = (topic: string, payload: Buffer) => {
+            if (topic === publishTopic) received.push(payload.toString())
+          }
+          peer.on("message", capturePublish)
+          try {
+            const publication = {
+              requestId: randomUUID(),
+              topic: publishTopic,
+              payload: '{"value":42}',
+              encoding: "json",
+              qos: 1,
+              retain: false,
+            }
+            const sent = await json(`${path}/publishes`, 202, "POST", publication)
+            assert.equal(sent.state, "acknowledged")
+            assert.deepEqual(
+              await json(`${path}/publishes`, 202, "POST", publication),
+              sent
+            )
+            assert.equal(
+              (await request(`${path}/publishes`, "POST", {
+                ...publication,
+                payload: "{}",
+              })).status,
+              409
+            )
+            for (let attempt = 0; attempt < 50 && !received.length; attempt++)
+              await delay(20)
+            assert.deepEqual(received, [publication.payload])
+          } finally {
+            peer.off("message", capturePublish)
+          }
+
           assert.equal(
             (await json(`${path}/connection`, 200, "DELETE")).state,
             "disconnected"
@@ -649,6 +584,7 @@ test(
               "message_observations",
               "diagnostic_events",
               "subscription_intents",
+              "publish_operations",
             ]) {
               assert.equal(
                 db
@@ -662,102 +598,12 @@ test(
           }, true)
         }
       } finally {
-        await request("/scheduler", "PUT", { enabled: false })
         await Promise.all(
           profiles.map((profile) => request(`${profile}/connection`, "DELETE"))
         )
         await peer.endAsync(true)
       }
     } finally {
-      if (previous === undefined) delete process.env.UNIMQ_DB_PATH
-      else process.env.UNIMQ_DB_PATH = previous
-      rmSync(directory, { recursive: true, force: true })
-    }
-  }
-)
-
-test(
-  "embedded broker requires authentication and topic ACLs on loopback",
-  { timeout: 20000 },
-  async () => {
-    const directory = mkdtempSync(join(tmpdir(), "unimq-embedded-test-"))
-    const previous = process.env.UNIMQ_DB_PATH
-    process.env.UNIMQ_DB_PATH = join(directory, "app.sqlite")
-    initializeDatabase(process.env.UNIMQ_DB_PATH)
-    const probe = createServer()
-    probe.listen(0, "127.0.0.1")
-    await once(probe, "listening")
-    const address = probe.address()
-    assert(address && typeof address !== "string")
-    const port = address.port
-    const topic = `embedded/${randomUUID()}`
-    const payload = Buffer.from([0, 255, 13, 10])
-    const password = randomUUID()
-    const username = "fixture"
-    const options = { reconnectPeriod: 0, connectTimeout: 3000 }
-    const input = {
-      port,
-      principals: [
-        { username, password, publish: [topic], subscribe: [topic] },
-      ],
-    }
-    function request(method: string, body?: unknown) {
-      return app.request("http://127.0.0.1/api/embedded-broker", {
-        method,
-        body: body ? JSON.stringify(body) : undefined,
-        headers: { "Content-Type": "application/json" },
-      })
-    }
-    try {
-      assert.equal((await request("POST", input)).status, 409)
-      await new Promise<void>((resolve) => probe.close(() => resolve()))
-      const started = await request("POST", input)
-      assert.equal(
-        started.status,
-        201,
-        JSON.stringify(await started.clone().json())
-      )
-      assert.equal((await started.json()).host, "127.0.0.1")
-      const url = `mqtt://127.0.0.1:${port}`
-      await assert.rejects(
-        connectAsync(url, options),
-        /not authorized|bad user/i
-      )
-      const reader = await connectAsync(url, { ...options, username, password })
-      try {
-        const writer = await connectAsync(url, {
-          ...options,
-          username,
-          password,
-        })
-        try {
-          await assert.rejects(
-            reader.subscribeAsync("#"),
-            (error) =>
-              error instanceof Error &&
-              "packet" in error &&
-              (error.packet as { granted: number[] }).granted[0] === 128
-          )
-          const allowed = await reader.subscribeAsync(topic, { qos: 1 })
-          assert.equal(allowed[0]?.qos, 1)
-          const incoming = once(reader, "message", {
-            signal: AbortSignal.timeout(4000),
-          })
-          await writer.publishAsync(topic, payload, { qos: 1 })
-          assert.deepEqual((await incoming).slice(0, 2), [topic, payload])
-          const stopped = await request("DELETE")
-          assert.equal(stopped.status, 200)
-          assert.equal((await stopped.json()).state, "stopped")
-        } finally {
-          await writer.endAsync(true)
-        }
-      } finally {
-        await reader.endAsync(true)
-      }
-    } finally {
-      if (probe.listening)
-        await new Promise<void>((resolve) => probe.close(() => resolve()))
-      await request("DELETE")
       if (previous === undefined) delete process.env.UNIMQ_DB_PATH
       else process.env.UNIMQ_DB_PATH = previous
       rmSync(directory, { recursive: true, force: true })

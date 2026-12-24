@@ -62,6 +62,7 @@ const useTreeNode = () => {
 export type TreeProviderProps = {
   children: ReactNode
   defaultExpandedIds?: string[]
+  autoExpandedIds?: string[]
   showLines?: boolean
   showIcons?: boolean
   selectable?: boolean
@@ -76,6 +77,7 @@ export type TreeProviderProps = {
 export const TreeProvider = ({
   children,
   defaultExpandedIds = [],
+  autoExpandedIds,
   showLines = true,
   showIcons = true,
   selectable = true,
@@ -87,9 +89,16 @@ export const TreeProvider = ({
   className,
 }: TreeProviderProps) => {
   const reducedMotion = useReducedMotion()
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(
-    new Set(defaultExpandedIds)
+  const [initialExpandedIds] = useState(defaultExpandedIds)
+  const [manualExpansion, setManualExpansion] = useState(
+    () => new Map<string, boolean>()
   )
+  const defaultExpansion = new Set(autoExpandedIds ?? initialExpandedIds)
+  const expandedIds = new Set(defaultExpansion)
+  for (const [id, expanded] of manualExpansion) {
+    if (expanded) expandedIds.add(id)
+    else expandedIds.delete(id)
+  }
   const [internalSelectedIds, setInternalSelectedIds] = useState<string[]>(
     selectedIds ?? []
   )
@@ -97,17 +106,14 @@ export const TreeProvider = ({
   const isControlled = selectedIds !== undefined
   const currentSelectedIds = isControlled ? selectedIds : internalSelectedIds
 
-  const toggleExpanded = useCallback((nodeId: string) => {
-    setExpandedIds((prev) => {
-      const newSet = new Set(prev)
-      if (newSet.has(nodeId)) {
-        newSet.delete(nodeId)
-      } else {
-        newSet.add(nodeId)
-      }
-      return newSet
-    })
-  }, [])
+  const toggleExpanded = (nodeId: string) => {
+    setManualExpansion((previous) =>
+      new Map(previous).set(
+        nodeId,
+        !(previous.get(nodeId) ?? defaultExpansion.has(nodeId))
+      )
+    )
+  }
 
   const handleSelection = useCallback(
     (nodeId: string, ctrlKey = false) => {
@@ -223,7 +229,10 @@ export const TreeNode = ({
   )
 }
 
-export type TreeNodeTriggerProps = Omit<ComponentProps<typeof MotionButton>, "children"> & {
+export type TreeNodeTriggerProps = Omit<
+  ComponentProps<typeof MotionButton>,
+  "children"
+> & {
   children?: ReactNode
   hasChildren?: boolean
 }

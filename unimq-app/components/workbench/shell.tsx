@@ -31,8 +31,6 @@ import type { Profile } from "@/components/live/types"
 import { actionFailure, actionSuccess, api } from "@/components/live/api"
 import { defaultShortcuts, type Command, type Shortcuts } from "@/lib/shortcuts"
 import {
-  createContext,
-  useContext,
   useEffect,
   useRef,
   useState,
@@ -59,20 +57,12 @@ const navigation = {
 
 const views = Object.keys(navigation) as (keyof typeof navigation)[]
 
-const ScopedProfile = createContext<Profile | undefined>(undefined)
-
-export function useProfileConnection(profile: Profile) {
-  const current = useContext(ScopedProfile)
-  return current?.id === profile.id ? current.connection : profile.connection
-}
-
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const pathname = usePathname()
   const [pageHeader, setPageHeader] = useState<HTMLDivElement | null>(null)
-  const profileId =
-    pathname.startsWith("/workbench/") || pathname.startsWith("/connections/")
-      ? pathname.split("/")[2]
-      : undefined
+  const profileId = pathname.startsWith("/workbench/")
+    ? pathname.split("/")[2]
+    : undefined
   const [chrome, setChrome] = useState<{
     path: string
     active: { id: string; name: string; activeProfile: string | null } | null
@@ -140,12 +130,17 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       }
     }
     const events = new EventSource("/api/events")
-    events.onmessage = () => void load()
+    let receivedSnapshot = false
+    events.onmessage = () => {
+      void load()
+      if (receivedSnapshot && pathname === "/connections") router.refresh()
+      receivedSnapshot = true
+    }
     return () => {
       controller?.abort()
       events.close()
     }
-  }, [pathname, profileId])
+  }, [pathname, profileId, router])
 
   async function openWorkspace(id: string) {
     setOpening(true)
@@ -191,9 +186,10 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           event.target.closest("input,textarea,[contenteditable=true],select"))
       )
         return
-      const key = event.code.startsWith("Key")
+      const key = event.code?.startsWith("Key")
         ? event.code.slice(3)
-        : event.key.toUpperCase()
+        : event.key?.toUpperCase()
+      if (!key) return
       const chord = `Mod+${event.shiftKey ? "Shift+" : ""}${key}`
       const command = (Object.keys(shortcuts) as Command[]).find(
         (name) => shortcuts[name] === chord
@@ -240,7 +236,6 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                   ref={menuTrigger}
                   variant="outline"
                   size="icon-sm"
-                  className="rounded-none"
                   aria-label="Open navigation menu"
                   title="Menu"
                 />
@@ -250,7 +245,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             </DropdownMenuTrigger>
             <DropdownMenuContent
               align="end"
-              className="w-52 rounded-none [&_[role=menuitem]]:rounded-none"
+              className="w-52"
             >
               <DropdownMenuGroup>
                 {views.map((key) => {
@@ -358,11 +353,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         </nav>
       </GlassDialog>
       <main id="main-content" className="app-main" tabIndex={-1}>
-        <ScopedProfile.Provider value={profile}>
-          <ScreenHeaderTarget.Provider value={pageHeader}>
-            {children}
-          </ScreenHeaderTarget.Provider>
-        </ScopedProfile.Provider>
+        <ScreenHeaderTarget.Provider value={pageHeader}>
+          {children}
+        </ScreenHeaderTarget.Provider>
       </main>
     </div>
   )

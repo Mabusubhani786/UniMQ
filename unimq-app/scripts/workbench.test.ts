@@ -14,6 +14,55 @@ import {
 } from "../server/workbench/structured-payload.ts"
 import { passwordVault } from "../server/workbench/password-vault.ts"
 import { matchesFilter } from "../server/workbench/input.ts"
+
+test("topic preferences persist independently of appearance settings", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "unimq-preferences-test-"))
+  const previous = process.env.UNIMQ_DB_PATH
+  process.env.UNIMQ_DB_PATH = join(dir, "app.sqlite")
+  t.after(() => {
+    if (previous === undefined) delete process.env.UNIMQ_DB_PATH
+    else process.env.UNIMQ_DB_PATH = previous
+    rmSync(dir, { recursive: true, force: true })
+  })
+  initializeDatabase(process.env.UNIMQ_DB_PATH)
+
+  const url = "http://127.0.0.1/api/settings"
+  const read = async () => (await app.request(url)).json()
+  const update = (input: unknown) =>
+    app.request(url, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    })
+
+  assert.deepEqual(await read(), {
+    theme: "system",
+    autoExpand: 2,
+    topicOrder: "default",
+  })
+  assert.equal((await update({ theme: "dark" })).status, 200)
+  const saved = await update({ autoExpand: 0, topicOrder: "messages" })
+  assert.equal(saved.status, 200)
+  assert.deepEqual(await saved.json(), {
+    theme: "dark",
+    autoExpand: 0,
+    topicOrder: "messages",
+  })
+  assert.equal((await update({ autoExpand: "all" })).status, 200)
+  assert.equal((await update({ theme: "light" })).status, 200)
+  assert.equal(
+    (await update({ autoExpand: 3, topicOrder: "topics" })).status,
+    400
+  )
+  assert.equal((await update({ topicOrder: "unexpected" })).status, 400)
+  assert.equal((await update({})).status, 400)
+  assert.deepEqual(await read(), {
+    theme: "light",
+    autoExpand: "all",
+    topicOrder: "messages",
+  })
+})
+
 test("local profile operations persist revisions and reject cross-origin writes", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "unimq-workbench-test-"))
   const previous = process.env.UNIMQ_DB_PATH
@@ -97,6 +146,21 @@ test("local profile operations persist revisions and reject cross-origin writes"
   assert.equal(saved.connection.state, "disconnected")
   assert.match(saved.error, /unencrypted|plaintext/i)
   assert.equal((await request(`/profiles/${saved.profile.id}`)).status, 200)
+  const savedPath = `/profiles/${saved.profile.id}`
+  const approved = await request(savedPath, "PUT", {
+    ...profile,
+    revision: 1,
+    allowPlaintext: true,
+  })
+  assert.equal(approved.status, 200)
+  assert.equal((await (await request(savedPath)).json()).allowPlaintext, true)
+  const changed = await request(savedPath, "PUT", {
+    ...profile,
+    revision: 2,
+    port: profile.port + 1,
+  })
+  assert.equal(changed.status, 200)
+  assert.equal((await changed.json()).allowPlaintext, false)
   assert.equal(
     (
       await request(path + "/connect", "POST", {

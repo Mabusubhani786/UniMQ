@@ -8,6 +8,7 @@ import {
   ComboboxItem,
   ComboboxList,
 } from "@/components/ui/combobox"
+import { Skeleton } from "@/components/ui/skeleton"
 
 type Workspace = { id: string; name: string }
 
@@ -22,6 +23,15 @@ export function WorkspaceCombobox({
   pending: boolean
   onSelect: (id: string) => void
 }) {
+  if (pending)
+    return (
+      <Skeleton
+        className="h-8 w-56 max-w-full"
+        role="status"
+        aria-label="Loading workspace"
+      />
+    )
+
   return (
     <Combobox
       items={records}
@@ -29,17 +39,16 @@ export function WorkspaceCombobox({
       itemToStringLabel={({ name }) => name}
       itemToStringValue={({ id }) => id}
       isItemEqualToValue={(item, value) => item.id === value.id}
-      disabled={pending || records.length === 0}
+      disabled={records.length === 0}
       onValueChange={(workspace) => {
-        if (workspace && workspace.id !== active && !pending)
-          onSelect(workspace.id)
+        if (workspace && workspace.id !== active) onSelect(workspace.id)
       }}
     >
       <ComboboxInput
         className="w-56 max-w-full min-w-0"
         aria-label="Workspace"
         placeholder="Select a workspace"
-        disabled={pending || records.length === 0}
+        disabled={records.length === 0}
       />
       <ComboboxContent>
         <ComboboxEmpty>No matching workspaces</ComboboxEmpty>

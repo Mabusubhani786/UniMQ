@@ -30,16 +30,18 @@ P0 covers critical correctness and security. P1 completes the core desktop relea
 
 The tech stack also proposes a browser companion with direct WSS connections, and an in-memory live topic tree. Its release timing, supported browsers, and approved broker origins remain open. [Deployment and capability matrix](PRD_UniMQ/TECH_STACK.md#1-deployment-model)
 
-### Later and out of scope
+### Removed automation features
 
-| ID | Priority | Later capability | Acceptance workflow |
+| ID | Former priority | Feature | Former acceptance workflow |
 | --- | --- | --- | --- |
 | F14 | P2 | Embedded MQTT broker | E2E-02 |
 | F15 | P2 | Message queues | E2E-03 |
 | F16 | P2 | Conditional rule engine | E2E-03 |
 | F17 | P2 | Delayed and scheduled publishing | E2E-04 |
 
-The local Automation screen exposes the approved initial loopback broker, queue, rule, and one-time scheduling workflows. Desktop qualification remains open. [Feature status](tasks/status.md#later-features)
+The versioned PRD records the former automation scope. Existing SQLite databases retain their historical records.
+
+### Out of scope
 
 Cloud sync, hosted broker services, multi-tenancy, application accounts, remote administration, device provisioning, and unrestricted scripting are outside the baseline scope. [Full scope and requirement classifications](PRD_UniMQ/UniMQ_PRD_v1.0.md#2-scope-and-requirement-convention)
 
@@ -60,7 +62,6 @@ E2E-S01–S08 cover TLS and credential handling, concurrent profile isolation, s
 1. Establish secure broker connections, profile identity, and connection isolation.
 2. Deliver the live workbench with subscriptions, inspection, copy, and publish.
 3. Complete workspace state restoration and desktop distribution.
-4. Evaluate the embedded broker, queues, rules, and scheduler after their product policies are approved.
 
 The PRD tracks open decisions on TLS and certificate support, credential and data recovery, MQTT sessions and publishing, capacity, parsing, workspaces, distribution, and later modules. [Decision register](PRD_UniMQ/UniMQ_PRD_v1.0.md#122-decisions-requiring-confirmation)
 

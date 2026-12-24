@@ -4,6 +4,8 @@ import { useEffect, useId, useMemo, useRef, useState } from "react"
 import { CopyIcon, DownloadIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { ContentSkeleton } from "@/components/ui/skeleton"
+import { History } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { CodeBlock, CodeBlockContent } from "@/components/ui/code-block"
 import { GooeyInput } from "@/components/ui/gooey-input"
@@ -216,11 +218,13 @@ function SelectedMessage({ message }: { message: TopicSelection }) {
 
 export function RecentTopicMessages({
   topic,
+  loadingTopic,
   message,
   selectedSequence,
   selectionPaused = false,
   onSelect,
 }: {
+  loadingTopic: boolean
   topic: TopicSelection | null
   message: TopicSelection | null
   selectedSequence?: number
@@ -286,9 +290,11 @@ export function RecentTopicMessages({
           )}
         </CardHeader>
         <CardContent className="live-workbench-pane-content">
-          {!topic ? (
-            <Empty title="Select a topic">
-              Recent messages are kept for the active connection.
+          {loadingTopic ? (
+            <ContentSkeleton label="Loading history" />
+          ) : !topic ? (
+            <Empty title="Select a topic" icon={History}>
+              Select a topic to see its recent messages.
             </Empty>
           ) : matches?.length ? (
             <ScrollArea
@@ -335,11 +341,11 @@ export function RecentTopicMessages({
               </div>
             </ScrollArea>
           ) : messages?.length ? (
-            <Empty title="No matching messages">
+            <Empty title="No matching messages" icon={History}>
               Clear or change the message filter.
             </Empty>
           ) : (
-            <Empty title="No messages yet">
+            <Empty title="No messages yet" icon={History}>
               Messages for this topic will appear here as they arrive.
             </Empty>
           )}
@@ -354,14 +360,16 @@ export function RecentTopicMessages({
         </SheetHeader>
         {message ? (
           <SelectedMessage key={message.sequence} message={message} />
-        ) : (
-          <div className="px-4" role="status">
-            {topic?.recent.some(
-              (record) => record.sequence === selectedSequence
-            )
-              ? "Loading payload…"
-              : "This message is no longer available."}
+        ) : topic?.recent.some(
+            (record) => record.sequence === selectedSequence
+          ) ? (
+          <div className="px-4">
+            <ContentSkeleton label="Loading payload" />
           </div>
+        ) : (
+          <Empty title="Message unavailable" icon={History}>
+            Select a newer message from History.
+          </Empty>
         )}
       </SheetContent>
     </Sheet>

@@ -68,6 +68,7 @@ export const profile = z.strictObject({
   clientId: mqttText.refine((value) => value.length > 0).optional(),
   username: mqttText.optional(),
   reconnect: z.boolean().optional(),
+  allowPlaintext: z.boolean().optional(),
   persistentSession: z.boolean().optional(),
   caDer: z
     .base64()
@@ -94,7 +95,7 @@ export const credentials = z
       .max(512 * 1024)
       .optional(),
     passphrase: z.string().max(4096).optional(),
-    allowPlaintext: z.boolean().default(false),
+    allowPlaintext: z.boolean().optional(),
   })
   .refine(
     ({ cert, key, pfx, passphrase }) =>

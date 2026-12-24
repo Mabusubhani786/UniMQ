@@ -1,13 +1,18 @@
 import { randomUUID } from "node:crypto"
 import { z } from "zod"
 import {
+  autoExpandOptions,
+  defaultTopicPreferences,
+  topicOrderOptions,
+} from "../../lib/topic-preferences.ts"
+import {
   ApiError,
   mqtt5Properties,
   id,
   payloadBytes,
   publication,
 } from "./input.ts"
-import { getProfile, withDatabase } from "./profiles.ts"
+import { getProfile, withDatabase, type Sqlite } from "./profiles.ts"
 
 const name = z.string().trim().min(1).max(256)
 export const workspaceInput = z.strictObject({
@@ -18,8 +23,30 @@ export const workspaceInput = z.strictObject({
 export const templateInput = publication
   .omit({ requestId: true })
   .extend({ name })
-export const preferenceInput = z.strictObject({
+const preferenceValues = {
   theme: z.enum(["system", "dark", "light"]),
+  autoExpand: z.literal(autoExpandOptions),
+  topicOrder: z.enum(topicOrderOptions),
+}
+export const preferenceInput = z
+  .strictObject(preferenceValues)
+  .partial()
+  .refine((input) => Object.keys(input).length > 0, "Provide a preference")
+
+const preferenceKeys = {
+  theme: "web_theme",
+  autoExpand: "topic_auto_expand",
+  topicOrder: "topic_order",
+} as const
+
+const storedPreferences = z.object({
+  theme: preferenceValues.theme.catch("system"),
+  autoExpand: preferenceValues.autoExpand.catch(
+    defaultTopicPreferences.autoExpand
+  ),
+  topicOrder: preferenceValues.topicOrder.catch(
+    defaultTopicPreferences.topicOrder
+  ),
 })
 
 export function workspaces() {
@@ -143,27 +170,51 @@ export function openWorkspace(workspaceId: string) {
   return activeWorkspace()
 }
 
+function readPreferences(db: Sqlite) {
+  const rows = db
+    .prepare<[string, string, string], { key: string; value: string }>(
+      `SELECT setting_key AS key, value_json AS value FROM app_settings
+       WHERE setting_key IN (?, ?, ?)`
+    )
+    .all(
+      preferenceKeys.theme,
+      preferenceKeys.autoExpand,
+      preferenceKeys.topicOrder
+    )
+  const values = new Map(
+    rows.map(({ key, value }) => [key, JSON.parse(value) as unknown])
+  )
+  return storedPreferences.parse({
+    theme: values.get(preferenceKeys.theme),
+    autoExpand: values.get(preferenceKeys.autoExpand),
+    topicOrder: values.get(preferenceKeys.topicOrder),
+  })
+}
+
 export function preferences() {
-  return withDatabase((db) => {
-    const row = db
-      .prepare(
-        "SELECT json_extract(value_json, '$') AS theme FROM app_settings WHERE setting_key='web_theme'"
-      )
-      .get() as { theme: string } | undefined
-    return { theme: row?.theme ?? "system" }
-  }, true)
+  return withDatabase(readPreferences, true)
 }
 
 export function setPreferences(input: z.infer<typeof preferenceInput>) {
-  withDatabase((db) =>
+  return withDatabase((db) =>
     db
-      .prepare(
-        `INSERT INTO app_settings VALUES ('web_theme',?,1,?) ON CONFLICT(setting_key)
-    DO UPDATE SET value_json=excluded.value_json,revision=app_settings.revision+1,updated_at_ms=excluded.updated_at_ms`
-      )
-      .run(JSON.stringify(input.theme), Date.now())
+      .transaction(() => {
+        const write = db.prepare<[string, string, number]>(
+          `INSERT INTO app_settings VALUES (?, ?, 1, ?) ON CONFLICT(setting_key)
+           DO UPDATE SET value_json=excluded.value_json,revision=app_settings.revision+1,updated_at_ms=excluded.updated_at_ms`
+        )
+        const time = Date.now()
+        for (const field of Object.keys(
+          preferenceKeys
+        ) as (keyof typeof preferenceKeys)[]) {
+          const value = input[field]
+          if (value !== undefined)
+            write.run(preferenceKeys[field], JSON.stringify(value), time)
+        }
+        return readPreferences(db)
+      })
+      .immediate()
   )
-  return input
 }
 
 export function templates(profileId: string) {

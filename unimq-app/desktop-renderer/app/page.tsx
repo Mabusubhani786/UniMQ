@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { ContentSkeleton } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
 import { BrandLogo } from "@/components/workbench/brand-logo"
 import { ScreenHeader, Status } from "@/components/workbench/ui"
 
@@ -36,6 +38,7 @@ async function readStorage(): Promise<Readiness> {
 
 export default function DesktopHome() {
   const [status, setStatus] = useState<Readiness>({ state: "opening" })
+  const [checking, setChecking] = useState(false)
 
   useEffect(() => {
     if (status.state !== "opening") return
@@ -66,29 +69,33 @@ export default function DesktopHome() {
           aria-label="Protected local storage"
         >
           <h2>Protected local storage</h2>
-          <div role="status">
-            <Status
-              tone={
-                status.state === "ready"
-                  ? "good"
-                  : status.state === "opening"
-                    ? "pending"
-                    : "alert"
-              }
-            >
-              {status.state === "ready"
-                ? `Ready · schema ${status.schemaVersion}`
-                : status.state === "opening"
-                  ? "Opening store"
+          {status.state === "opening" ? (
+            <ContentSkeleton label="Checking local storage" />
+          ) : (
+            <div role="status">
+              <Status tone={status.state === "ready" ? "good" : "alert"}>
+                {status.state === "ready"
+                  ? `Ready · schema ${status.schemaVersion}`
                   : "Storage unavailable"}
-            </Status>
-            {status.reason && <p>{status.reason}</p>}
-          </div>
+              </Status>
+              {status.reason && <p>{status.reason}</p>}
+            </div>
+          )}
           <Button
             variant="outline"
             type="button"
-            onClick={() => void readStorage().then(setStatus)}
+            disabled={checking || status.state === "opening"}
+            aria-busy={checking || undefined}
+            onClick={() => {
+              setChecking(true)
+              void readStorage()
+                .then(setStatus)
+                .finally(() => setChecking(false))
+            }}
           >
+            {checking && (
+              <Spinner data-icon="inline-start" aria-hidden="true" />
+            )}
             Check storage
           </Button>
         </section>

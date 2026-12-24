@@ -35,9 +35,8 @@ The Node server binds to loopback by default. Use one server process per databas
 | `/api/profiles/:profileId/publishes`, `/templates` | Publish with a client-generated request ID and manage publish templates |
 | `/api/profiles/:profileId/schemas`, `/live/payloads/:messageId` | Manage saved JSON schemas. Live payload routes expose `/structured`, `/schema`, `/validate`, and `/value` for available payloads. |
 | `/api/workspaces`, `/workspaces/:workspaceId/open`, `/settings` | Manage saved workspace membership and selection, theme, and keyboard shortcuts |
-| `/api/embedded-broker`, `/routing`, `/scheduler` | Operator-enabled local MQTT broker, durable FIFO queues and data-only routing, and one-time scheduled publishing. Controls are under Settings → Automation. |
 
-Profiles default to clean MQTT sessions and explicit connect. A profile can opt in to persistent sessions and up to five reconnect attempts on transient failures. With persistence enabled, MQTT 5 requests a one-hour session expiry. The runtime restores desired subscriptions and leaves ambiguous sends for review. The embedded broker binds to loopback, requires authentication, and supports MQTT 3.1.1 clean sessions. Routing and scheduling require explicit activation. Scheduled sends due while the scheduler is stopped, or over 30 seconds late, go to manual review. The local Next.js workbench continues to use development SQLite. [Release acceptance](../PRD_UniMQ/UniMQ_PRD_v1.0.md#7-end-to-end-business-workflows-and-release-acceptance)
+Profiles default to clean MQTT sessions and explicit connect. A profile can opt in to persistent sessions and up to five reconnect attempts on transient failures. With persistence enabled, MQTT 5 requests a one-hour session expiry. The runtime restores desired subscriptions and leaves ambiguous sends for review. The local Next.js workbench continues to use development SQLite. [Release acceptance](../PRD_UniMQ/UniMQ_PRD_v1.0.md#7-end-to-end-business-workflows-and-release-acceptance)
 
 ## Verification
 
