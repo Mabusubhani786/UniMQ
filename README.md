@@ -77,7 +77,7 @@ npm run dev
 
 The web server initializes or verifies its local SQLite database at startup. Open the workbench at `http://127.0.0.1:3000`. The default development database is `unimq-app/.data/unimq.sqlite`. [Application setup and SQLite configuration](unimq-app/README.md#local-sqlite-and-api)
 
-From `unimq-app/`, run `npm run build:desktop` to compile the Tauri v2 desktop app. The GitHub Actions matrix builds macOS, Windows, and Linux executables. [Desktop setup](unimq-app/README.md#build-the-desktop-app)
+From `unimq-app/`, run `npm run build:desktop:all` to build macOS, Windows, and Linux executables through GitHub Actions. [Desktop setup](unimq-app/README.md#build-the-desktop-app)
 
 From `unimq-app/`, run `npm run db:test`, `npm run api:test`, `npm run api:e2e`, `npm run typecheck`, and `npm run lint`. The broker suite exercises the workbench against a disposable loopback broker and independent MQTT clients. [Application verification](unimq-app/README.md#verification)
 

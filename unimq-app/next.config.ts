@@ -1,7 +1,7 @@
 import type { NextConfig } from "next"
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["@napi-rs/keyring"],
+  serverExternalPackages: ["@napi-rs/keyring", "better-sqlite3"],
   devIndicators: false,
   async redirects() {
     return [

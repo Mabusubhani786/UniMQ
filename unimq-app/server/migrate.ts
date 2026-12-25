@@ -17,11 +17,14 @@ const unusedTables = [
   "recovery_incidents",
 ] as const
 
-export function initializeDatabase(path: string) {
-  const migration = readFileSync(
-    new URL("../app/database/UniMQ_Schema_v1.0.sql", import.meta.url),
-    "utf8"
+export function initializeDatabase(
+  path: string,
+  migrationSource: string | URL = new URL(
+    "../app/database/UniMQ_Schema_v1.0.sql",
+    import.meta.url
   )
+) {
+  const migration = readFileSync(migrationSource, "utf8")
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
   closeSync(openSync(path, "a", 0o600))
 

@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-`npm run dev` and `npm run start` initialize or verify the local database before listening on loopback. To run a production web build locally, use `npm run build` followed by `npm run start`.
+The local Next.js server creates or upgrades SQLite at startup before serving pages and API requests. To run a production web build locally, use `npm run build` followed by `npm run start`. The SQLite file lives on the computer running Next.js.
 
 Open **Connections**, create a workspace, then choose **New connection**. Select **MQTT** or **WS** and enter the broker host, port and credentials. Choose **Save & Connect** or save the settings and connect later. [Open Connections](http://127.0.0.1:3000/connections)
 
@@ -65,6 +65,8 @@ Run `cargo test --locked --manifest-path native-core/Cargo.toml` to exercise nat
 
 Install Rust, Cargo, and the Tauri system dependencies for your platform. The bundled OpenSSL build also requires Perl. Run these commands from `unimq-app/`. [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/) · [Vendored OpenSSL prerequisites](https://docs.rs/openssl/latest/openssl/#vendored)
 
+After installing Rust with Rustup, open a new terminal so `cargo` is on your PATH.
+
 ```bash
 npm ci
 npm run build:desktop
@@ -72,6 +74,12 @@ npm run build:desktop
 
 The Tauri v2 CLI builds the static renderer and compiles the native executable with the Cargo lockfile. The current configuration produces the executable under `src-tauri/target/release/`. On first launch, UniMQ initializes an encrypted database from the embedded schema in the current user's app data directory. It stores the key in macOS Keychain, Windows Credential Manager, or a running Secret Service on Linux. The desktop app reports storage readiness. The native MQTT workbench remains pending.
 
-To build for all supported desktop operating systems, run **UniMQ qualification** in GitHub Actions. Its macOS (Intel and Apple Silicon), Windows, and Linux jobs use the same desktop build command and attach each executable as an artifact. [Workflow](../.github/workflows/unimq-qualification.yml)
+Install GitHub CLI and sign in once with `gh auth login --hostname github.com`. Then build for all supported desktop operating systems with one command:
+
+```bash
+npm run build:desktop:all
+```
+
+The command starts **UniMQ qualification** on the repository’s default branch. To build another branch already on GitHub, pass `-- --ref <branch>`. Download the macOS (Intel and Apple Silicon), Windows, and Linux executables from the workflow run’s artifacts. [Workflow](../.github/workflows/unimq-qualification.yml) · [GitHub CLI](https://cli.github.com/)
 
 The Hono CLI can inspect or exercise the local API without starting Next.js. Pass `--external better-sqlite3` so the checker can load the native SQLite binding.
