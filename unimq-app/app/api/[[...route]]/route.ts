@@ -1,10 +1,17 @@
 import "server-only"
 
-import app from "@/server/api"
+import { isVercelDeployment } from "@/lib/deployment"
 
 export const runtime = "nodejs"
 
-function handle(request: Request) {
+async function handle(request: Request) {
+  if (isVercelDeployment()) {
+    return Response.json(
+      { error: "The workbench API is available on the local UniMQ server." },
+      { status: 503, headers: { "Cache-Control": "no-store" } }
+    )
+  }
+  const { default: app } = await import("@/server/api")
   return app.fetch(request)
 }
 

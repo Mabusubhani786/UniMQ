@@ -1,7 +1,9 @@
 import { PHASE_PRODUCTION_BUILD } from "next/constants"
+import { isVercelDeployment } from "./lib/deployment"
 
 export async function register() {
-  if (process.env.NEXT_PHASE === PHASE_PRODUCTION_BUILD) return
+  if (isVercelDeployment() || process.env.NEXT_PHASE === PHASE_PRODUCTION_BUILD)
+    return
 
   if (process.env.NEXT_RUNTIME === "nodejs") {
     const { databasePath } = await import("./server/database")
