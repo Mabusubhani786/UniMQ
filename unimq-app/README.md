@@ -25,9 +25,7 @@ The Node server binds to loopback by default. Use one server process per databas
 
 The current workbench requires a local Node process that owns a persistent SQLite file, the OS credential store, and live MQTT connections. Its API accepts loopback requests. Vercel Functions use instance-local temporary storage and have execution time limits, including for streaming responses. [Vercel file system support](https://vercel.com/docs/functions/runtimes#file-system-support) · [Vercel function duration](https://vercel.com/docs/functions/limitations#max-duration)
 
-Vercel deployments direct visitors to the local workbench setup page and return HTTP 503 for workbench API calls. This uses Vercel’s `VERCEL` system variable, which must be exposed to the deployment. [Vercel system environment variables](https://vercel.com/docs/environment-variables/system-environment-variables)
-
-The planned hosted web version is a separate static HTTPS companion that connects directly to approved WSS broker origins from the browser. Its implementation is pending. [Deployment model](../PRD_UniMQ/TECH_STACK.md#1-deployment-model)
+On Vercel, Connections initializes a separate SQLite database in the browser and persists it in IndexedDB for that site. It stores workspaces, broker profile settings, and preferences on that browser. The local workbench handles live MQTT connections. Expose Vercel’s `VERCEL` system variable to enable browser mode. [Vercel system environment variables](https://vercel.com/docs/environment-variables/system-environment-variables)
 
 ## Local SQLite and API
 

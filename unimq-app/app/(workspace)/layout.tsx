@@ -9,7 +9,7 @@ export default function Layout({
   children: ReactNode
   settingsPanel: ReactNode
 }) {
-  if (isVercelDeployment()) return children
+  if (isVercelDeployment()) return <>{children}{settingsPanel}</>
   return (
     <WorkspaceShell>
       {children}

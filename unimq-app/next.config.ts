@@ -1,16 +1,11 @@
 import type { NextConfig } from "next"
-import { isVercelDeployment } from "./lib/deployment"
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["@napi-rs/keyring", "better-sqlite3"],
   devIndicators: false,
   async redirects() {
-    if (isVercelDeployment()) {
-      return ["/", "/connections/:path*", "/workbench/:path*", "/settings/:path*"].map(
-        (source) => ({ source, destination: "/local-workbench", permanent: false })
-      )
-    }
     return [
+      { source: "/local-workbench", destination: "/connections", permanent: false },
       {
         source: "/connections/:profileId",
         destination: "/connections",

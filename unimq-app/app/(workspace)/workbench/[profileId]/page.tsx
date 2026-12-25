@@ -1,3 +1,4 @@
+import { isVercelDeployment } from "@/lib/deployment"
 import { redirect } from "next/navigation"
 import { connection } from "next/server"
 import { WorkspaceLive } from "@/components/live/workspace-live"
@@ -10,6 +11,8 @@ export default async function Page({
 }: {
   params: Promise<{ profileId: string }>
 }) {
+  if (isVercelDeployment()) redirect("/connections")
+
   await connection()
   const { profileId } = await params
   const profile = profileForPage(profileId)

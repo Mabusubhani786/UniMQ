@@ -1,6 +1,10 @@
 import { toast } from "sonner"
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  if (document.documentElement.hasAttribute("data-browser-workbench")) {
+    const { browserRequest } = await import("./browser-workbench")
+    return (await browserRequest(path, init)) as T
+  }
   const headers = new Headers(init?.headers)
   if (init?.body) headers.set("Content-Type", "application/json")
   const response = await fetch(`/api${path}`, {

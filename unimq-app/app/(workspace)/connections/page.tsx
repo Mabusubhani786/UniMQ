@@ -1,18 +1,7 @@
-import { FolderOpen } from "lucide-react"
 import { connection } from "next/server"
-import {
-  WorkspaceConnections,
-  WorkspaceControls,
-} from "@/components/live/profiles"
-import { ScreenHeader } from "@/components/workbench/ui"
-import {
-  Empty as EmptyState,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty"
+import { BrowserConnections } from "@/components/live/browser-connections"
+import { ConnectionsScreen } from "@/components/live/connections-screen"
+import { isVercelDeployment } from "@/lib/deployment"
 import { listProfiles, withDatabase } from "@/server/workbench/profiles"
 import { connectionStatus } from "@/server/workbench/broker"
 import {
@@ -24,6 +13,8 @@ import {
 export const metadata = { title: "Workspace connections | UniMQ" }
 
 export default async function Page() {
+  if (isVercelDeployment()) return <BrowserConnections />
+
   await connection()
   const active = activeWorkspace()
   const records = workspaces()
@@ -45,47 +36,12 @@ export default async function Page() {
       ...profile,
       connection: connectionStatus(profile.id),
     }))
-  const workspaceControls = (
-    <WorkspaceControls
-      active={active?.id}
-      records={records}
-      existing={availableToAdd}
-    />
-  )
   return (
-    <section className="page-content connections-page">
-      <ScreenHeader
-        title={active?.name ?? "Workspaces"}
-        subtitle={current ? "Saved broker connections" : undefined}
-      >
-        {active && workspaceControls}
-      </ScreenHeader>
-      {!active || !current ? (
-        <EmptyState className="empty-state">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <FolderOpen aria-hidden="true" />
-            </EmptyMedia>
-            <EmptyTitle>
-              {records.length === 0
-                ? "Create your first workspace"
-                : "Open a workspace"}
-            </EmptyTitle>
-            <EmptyDescription>
-              {records.length === 0
-                ? "Name your workspace to start saving broker connections."
-                : "Select a saved workspace to see its broker connections."}
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>{workspaceControls}</EmptyContent>
-        </EmptyState>
-      ) : (
-        <WorkspaceConnections
-          key={active.id}
-          workspace={active}
-          profiles={profiles}
-        />
-      )}
-    </section>
+    <ConnectionsScreen
+      active={active}
+      records={records}
+      profiles={profiles}
+      availableToAdd={availableToAdd}
+    />
   )
 }

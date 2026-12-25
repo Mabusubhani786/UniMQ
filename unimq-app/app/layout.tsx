@@ -5,6 +5,7 @@ import { ThemeProvider } from "@/components/theme-provider"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { Toaster } from "@/components/ui/sonner"
 import { cn } from "@/lib/utils"
+import { isVercelDeployment } from "@/lib/deployment"
 
 export const metadata = {
   title: "UniMQ Workbench",
@@ -26,6 +27,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      data-browser-workbench={isVercelDeployment() ? "" : undefined}
       suppressHydrationWarning
       className={cn(
         "antialiased",

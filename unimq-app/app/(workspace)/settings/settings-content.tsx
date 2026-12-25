@@ -1,3 +1,5 @@
+import { BrowserSettings } from "@/components/live/browser-settings"
+import { isVercelDeployment } from "@/lib/deployment"
 import { readShortcuts } from "@/server/workbench/shortcuts"
 import { connection } from "next/server"
 import { WorkspaceSettings } from "@/components/live/settings"
@@ -14,6 +16,8 @@ export async function SettingsContent({
 }: {
   intercepted?: boolean
 }) {
+  if (isVercelDeployment()) return <BrowserSettings intercepted={intercepted} />
+
   await connection()
   const savedPreferences = preferences()
   return (

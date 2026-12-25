@@ -337,11 +337,13 @@ export function ProfileForm({
   workspaceId,
   onSaved,
   initialSecure,
+  browser = false,
 }: {
   profile?: Profile
   workspaceId?: string
   onSaved?: () => void
   initialSecure?: boolean
+  browser?: boolean
 }) {
   const router = useRouter()
   const initial = brokerTransports[profile?.transport ?? "tcp"]
@@ -383,8 +385,8 @@ export function ProfileForm({
     async (_: string, fields: FormData) => {
       try {
         const operation = fields.get("operation")
-        const connect =
-          operation === "save-connect" || operation === "connect-plaintext"
+        const connect = !browser &&
+          (operation === "save-connect" || operation === "connect-plaintext")
         const allowPlaintext =
           !secure &&
           (!needsPlaintextApproval ||
@@ -549,19 +551,21 @@ export function ProfileForm({
               autoComplete="off"
             />
           </Field>
-          <Field>
-            <FieldLabel htmlFor="broker-password">Password</FieldLabel>
-            <PasswordInput
-              id="broker-password"
-              name="password"
-              autoComplete="off"
-              value={password}
-              placeholder={
-                hasSavedPassword ? "Saved password" : undefined
-              }
-              onChange={(event) => setPassword(event.target.value)}
-            />
-          </Field>
+          {!browser && (
+            <Field>
+              <FieldLabel htmlFor="broker-password">Password</FieldLabel>
+              <PasswordInput
+                id="broker-password"
+                name="password"
+                autoComplete="off"
+                value={password}
+                placeholder={
+                  hasSavedPassword ? "Saved password" : undefined
+                }
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </Field>
+          )}
         </FieldGroup>
         <ConnectionSecurity secure={secure} onChange={setSecure} />
         {needsPlaintextApproval && (
@@ -569,7 +573,7 @@ export function ProfileForm({
             TLS is off. Broker credentials and messages travel unencrypted.
           </FieldDescription>
         )}
-        {secure && (
+        {secure && !browser && (
           <FieldGroup className="border-t pt-3">
             <Field>
               <FieldLabel htmlFor="broker-ca">Server CA certificate</FieldLabel>
@@ -607,17 +611,19 @@ export function ProfileForm({
         >
           {needsPlaintextApproval ? "Save without TLS" : "Save"}
         </SubmitButton>
-        <SubmitButton
-          name="operation"
-          value={needsPlaintextApproval ? "connect-plaintext" : "save-connect"}
-          disabled={pending}
-        >
-          {needsPlaintextApproval
-            ? "Connect without TLS"
-            : savedTarget
-              ? "Retry connection"
-              : "Save & Connect"}
-        </SubmitButton>
+        {!browser && (
+          <SubmitButton
+            name="operation"
+            value={needsPlaintextApproval ? "connect-plaintext" : "save-connect"}
+            disabled={pending}
+          >
+            {needsPlaintextApproval
+              ? "Connect without TLS"
+              : savedTarget
+                ? "Retry connection"
+                : "Save & Connect"}
+          </SubmitButton>
+        )}
       </DialogFooter>
     </form>
   )
@@ -626,9 +632,11 @@ export function ProfileForm({
 export function NewProfile({
   workspaceId,
   workspaceName,
+  browser = false,
 }: {
   workspaceId: string
   workspaceName: string
+  browser?: boolean
 }) {
   const [open, setOpen] = useState(false)
 
@@ -645,7 +653,7 @@ export function NewProfile({
         </Button>
       }
     >
-      <ProfileForm workspaceId={workspaceId} onSaved={() => setOpen(false)} />
+      <ProfileForm workspaceId={workspaceId} onSaved={() => setOpen(false)} browser={browser} />
     </ConnectionDialog>
   )
 }
@@ -653,9 +661,11 @@ export function NewProfile({
 export function WorkspaceConnections({
   workspace,
   profiles,
+  browser = false,
 }: {
   workspace: { id: string; name: string }
   profiles: Profile[]
+  browser?: boolean
 }) {
   const [search, setSearch] = useState("")
   const query = search.trim().toLowerCase()
@@ -680,6 +690,7 @@ export function WorkspaceConnections({
           <NewProfile
             workspaceId={workspace.id}
             workspaceName={workspace.name}
+            browser={browser}
           />
         </div>
       </div>
@@ -690,6 +701,7 @@ export function WorkspaceConnections({
               key={profile.id}
               profile={profile}
               workspaceId={workspace.id}
+              browser={browser}
             />
           ))}
         </div>
@@ -815,9 +827,11 @@ const cardIconClass =
 export function ProfileCard({
   profile,
   workspaceId,
+  browser = false,
 }: {
   profile: Profile
   workspaceId: string
+  browser?: boolean
 }) {
   const router = useRouter()
   const editTrigger = useRef<HTMLElement | null>(null)
@@ -912,7 +926,7 @@ export function ProfileCard({
               <h3 className="text-sm leading-tight">
                 <TruncatedText
                   className="relative z-10"
-                  render={link}
+                  render={browser ? undefined : link}
                   text={profile.name}
                   maxCharacters={32}
                 />
@@ -920,9 +934,9 @@ export function ProfileCard({
             </CardTitle>
             <Badge
               variant="outline"
-              render={cloneElement(link, { ref: null, tabIndex: -1 })}
+              render={browser ? undefined : cloneElement(link, { ref: null, tabIndex: -1 })}
               data-state={state}
-              className="connection-status h-4 gap-0.5 px-1.5 py-0 text-[10px] leading-none after:absolute after:inset-0 after:cursor-pointer after:content-['']"
+              className={`connection-status h-4 gap-0.5 px-1.5 py-0 text-[10px] leading-none ${browser ? "" : "after:absolute after:inset-0 after:cursor-pointer after:content-['']"}`}
             >
               {opening ? (
                 <Spinner aria-hidden="true" />
@@ -933,7 +947,7 @@ export function ProfileCard({
                   className="size-1 rounded-full bg-current motion-safe:animate-pulse motion-safe:[animation-iteration-count:2]"
                 />
               )}
-              {status}
+              {browser ? "Saved" : status}
             </Badge>
           </div>
         </div>
@@ -1071,6 +1085,7 @@ export function ProfileCard({
               profile={profile}
               workspaceId={workspaceId}
               initialSecure={editor === "encryption" ? !secure : undefined}
+              browser={browser}
               onSaved={() => setEditor(null)}
             />
           )}
