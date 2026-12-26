@@ -29,7 +29,7 @@ async function settings() {
   }
 }
 
-export function BrowserSettings({ intercepted }: { intercepted: boolean }) {
+export function BrowserSettings({ intercepted, desktop = false }: { intercepted: boolean; desktop?: boolean }) {
   const [state, setState] = useState<
     { data: Awaited<ReturnType<typeof settings>> } | { error: string } | null
   >(null)
@@ -53,7 +53,7 @@ export function BrowserSettings({ intercepted }: { intercepted: boolean }) {
   return (
     <SettingsSheet intercepted={intercepted}>
       {!state ? (
-        <ContentSkeleton label="Opening browser storage" />
+        <ContentSkeleton label={desktop ? "Opening encrypted storage" : "Opening browser storage"} />
       ) : "error" in state ? (
         <p className="p-4" role="alert">{state.error}</p>
       ) : (

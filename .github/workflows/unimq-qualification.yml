@@ -42,16 +42,12 @@ jobs:
       - run: npm run build:desktop
         env:
           RUSTUP_TOOLCHAIN: 1.100.1
-      - name: Archive desktop executable
-        shell: bash
-        run: |
-          binary=unimq-desktop
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            binary=unimq-desktop.exe
-          fi
-          tar -cf src-tauri/target/release/unimq-desktop.tar -C src-tauri/target/release "$binary"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: unimq-desktop-${{ matrix.os }}
-          path: unimq-app/src-tauri/target/release/unimq-desktop.tar
+          path: |
+            unimq-app/src-tauri/target/release/bundle/dmg/*.dmg
+            unimq-app/src-tauri/target/release/bundle/nsis/*-setup.exe
+            unimq-app/src-tauri/target/release/bundle/deb/*.deb
+            unimq-app/src-tauri/target/release/bundle/appimage/*.AppImage
           if-no-files-found: error

@@ -1,6 +1,7 @@
-import "../../app/globals.css"
+import "./desktop.css"
 import type { ReactNode } from "react"
 import { ThemeProvider } from "@/components/theme-provider"
+import { Toaster } from "@/components/ui/sonner"
 import mark from "@/src-tauri/icons/icon.png"
 
 export const metadata = {
@@ -14,11 +15,12 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      data-client-workbench=""
       suppressHydrationWarning
       className="font-sans antialiased [--font-geist-mono:monospace] [--font-inter:system-ui]"
     >
       <body>
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>{children}<Toaster /></ThemeProvider>
       </body>
     </html>
   )

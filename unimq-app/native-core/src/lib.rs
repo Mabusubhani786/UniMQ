@@ -13,7 +13,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 #[cfg(windows)]
 use std::os::windows::fs::MetadataExt;
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use zeroize::Zeroizing;
 
 const APPLICATION_ID: i64 = 0x554e4d51;
@@ -49,6 +49,32 @@ impl ProtectedStore {
         self.db
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(|_| StoreError::UnreadableDatabase)
+    }
+
+    pub fn workbench_snapshot(&self) -> Result<Option<(i64, Vec<u8>)>, StoreError> {
+        self.db.query_row(
+            "SELECT revision, image FROM desktop_workbench WHERE id=1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).optional().map_err(|_| StoreError::UnreadableDatabase)
+    }
+
+    pub fn save_workbench_snapshot(&self, revision: i64, image: &[u8]) -> Result<bool, StoreError> {
+        if revision < 0 || image.len() > 2 * 1024 * 1024 || !image.starts_with(b"SQLite format 3\0") {
+            return Err(StoreError::UnsupportedSchema);
+        }
+        let changed = if revision == 0 {
+            self.db.execute(
+                "INSERT INTO desktop_workbench VALUES (1, 1, ?1) ON CONFLICT(id) DO NOTHING",
+                [image],
+            )
+        } else {
+            self.db.execute(
+                "UPDATE desktop_workbench SET revision=revision+1, image=?1 WHERE id=1 AND revision=?2",
+                rusqlite::params![image, revision],
+            )
+        };
+        changed.map(|count| count == 1).map_err(|_| StoreError::UnreadableDatabase)
     }
 
     fn open_with_key(
@@ -132,6 +158,13 @@ impl ProtectedStore {
         if integrity != "ok" || foreign_key_error || cipher_error {
             return Err(StoreError::IntegrityCheckFailed);
         }
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS desktop_workbench (
+                id INTEGER PRIMARY KEY CHECK(id=1),
+                revision INTEGER NOT NULL CHECK(revision>0),
+                image BLOB NOT NULL CHECK(length(image)<=2097152)
+            ) STRICT;",
+        ).map_err(|_| StoreError::UnreadableDatabase)?;
         Ok(Self { db, _owner: owner })
     }
 }
@@ -236,6 +269,12 @@ mod tests {
         assert!(!directory.join("unimq.sqlite").exists());
         let store = ProtectedStore::open_with_key(&directory, key).unwrap();
         assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
+        let image = b"SQLite format 3\0workbench-snapshot";
+        assert_eq!(store.workbench_snapshot().unwrap(), None);
+        assert!(store.save_workbench_snapshot(0, image).unwrap());
+        assert!(!store.save_workbench_snapshot(0, image).unwrap());
+        assert!(store.save_workbench_snapshot(1, image).unwrap());
+        assert!(!store.save_workbench_snapshot(1, image).unwrap());
         store.db.execute("INSERT INTO app_settings VALUES ('test',?1,1,0)", ["\"qualification-canary\""]).unwrap();
         assert_eq!(ProtectedStore::open_with_key(&directory, key).err(), Some(StoreError::AlreadyOpen));
         drop(store);
@@ -253,5 +292,7 @@ mod tests {
         let reopened = ProtectedStore::open_with_key(&directory, key).unwrap();
         let value: String = reopened.db.query_row("SELECT json_extract(value_json, '$') FROM app_settings WHERE setting_key='test'", [], |row| row.get(0)).unwrap();
         assert_eq!(value, "qualification-canary");
+        assert_eq!(reopened.workbench_snapshot().unwrap(), Some((2, image.to_vec())));
+        assert!(!original.windows(image.len()).any(|window| window == image));
     }
 }

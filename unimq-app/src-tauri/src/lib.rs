@@ -27,6 +27,43 @@ fn storage_readiness(window: tauri::WebviewWindow, storage: State<'_, NativeStor
     Ok(readiness.clone().unwrap_or(Readiness { state: "opening", ..Readiness::default() }))
 }
 
+fn with_workbench<T>(
+    window: &tauri::WebviewWindow,
+    storage: &NativeStorage,
+    run: impl FnOnce(&ProtectedStore) -> Result<T, StoreError>,
+) -> Result<T, &'static str> {
+    if window.label() != "main" {
+        return Err("Workspace storage is scoped to the main window.");
+    }
+    let slot = storage.store.lock().map_err(|_| "Workspace storage is unavailable.")?;
+    let store = slot.as_ref().ok_or("Workspace storage is unavailable.")?;
+    run(store).map_err(|_| "The encrypted workspace database could not be accessed.")
+}
+
+#[tauri::command]
+async fn workbench_snapshot(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+) -> Result<Option<(i64, Vec<u8>)>, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let storage = app.state::<NativeStorage>();
+        with_workbench(&window, &storage, ProtectedStore::workbench_snapshot)
+    }).await.map_err(|_| "Workspace storage is unavailable.")?
+}
+
+#[tauri::command]
+async fn save_workbench_snapshot(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    revision: i64,
+    image: Vec<u8>,
+) -> Result<bool, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let storage = app.state::<NativeStorage>();
+        with_workbench(&window, &storage, |store| store.save_workbench_snapshot(revision, &image))
+    }).await.map_err(|_| "Workspace storage is unavailable.")?
+}
+
 fn initialize(app: tauri::AppHandle) {
     let state = app.state::<NativeStorage>();
     let result = app
@@ -74,7 +111,7 @@ pub fn run() {
             tauri::async_runtime::spawn_blocking(move || initialize(handle));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![storage_readiness])
+        .invoke_handler(tauri::generate_handler![storage_readiness, workbench_snapshot, save_workbench_snapshot])
         .run(tauri::generate_context!())
         .expect("Unable to launch UniMQ desktop");
 }

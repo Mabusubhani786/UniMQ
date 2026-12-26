@@ -10,7 +10,7 @@
     "dev": "next dev --hostname 127.0.0.1",
     "build": "next build",
     "build:desktop": "tauri build -- --locked",
-    "build:desktop:all": "gh workflow run unimq-qualification.yml",
+    "desktop:all": "node scripts/desktop-all.mjs",
     "start": "next start --hostname 127.0.0.1",
     "lint": "eslint",
     "format": "prettier --write \"**/*.{ts,tsx}\"",

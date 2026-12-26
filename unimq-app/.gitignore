@@ -19,6 +19,7 @@
 /out/
 
 # production
+/desktop-dist/
 /build
 /native-core/target/
 /src-tauri/target/

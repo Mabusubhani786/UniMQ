@@ -72,14 +72,28 @@ npm ci
 npm run build:desktop
 ```
 
-The Tauri v2 CLI builds the static renderer and compiles the native executable with the Cargo lockfile. The current configuration produces the executable under `src-tauri/target/release/`. On first launch, UniMQ initializes an encrypted database from the embedded schema in the current user's app data directory. It stores the key in macOS Keychain, Windows Credential Manager, or a running Secret Service on Linux. The desktop app reports storage readiness. The native MQTT workbench remains pending.
+The Tauri v2 CLI builds the static renderer and compiles the native executable with the Cargo lockfile. On first launch, UniMQ initializes an encrypted database from the embedded schema in the current user's app data directory. It stores the key in macOS Keychain, Windows Credential Manager, or a running Secret Service on Linux. The desktop app opens Connections and includes Settings. Workspaces, broker profiles, and preferences are stored in the encrypted database. Live MQTT is available through the local web workbench.
 
-Install GitHub CLI and sign in once with `gh auth login --hostname github.com`. Then build for all supported desktop operating systems with one command:
+Use the same command on a native macOS, Windows, or Linux build machine. Each run builds for that machine. You can build from a copy of the source directory without Git or a GitHub account.
+
+| Build machine | Output under `src-tauri/target/release/` |
+| --- | --- |
+| macOS | `bundle/dmg/*.dmg` |
+| Windows | `bundle/nsis/*-setup.exe` |
+| Linux | `bundle/deb/*.deb` and `bundle/appimage/*.AppImage` |
+
+On macOS, open the DMG and drag **UniMQ** into **Applications**. Run the NSIS installer on Windows. On Linux, install the Debian package on Debian or Ubuntu, or run the AppImage. [macOS DMG](https://v2.tauri.app/distribute/dmg/) · [Windows installer](https://v2.tauri.app/distribute/windows-installer/) · [Linux packages](https://v2.tauri.app/distribute/debian/) · [AppImage](https://v2.tauri.app/distribute/appimage/)
+
+### Build all desktop installers
+
+On macOS, set the Linux and Windows OpenSSH destinations, then run one command from `unimq-app/`. The builders can be machines or VMs you control. Each needs Node.js 24, tar, Rust, and the Tauri build dependencies for its OS on the SSH session’s PATH. Verify the SSH host keys and configure key authentication before running the build.
 
 ```bash
-npm run build:desktop:all
+export UNIMQ_LINUX_BUILDER=unimq-linux
+export UNIMQ_WINDOWS_BUILDER=unimq-windows
+npm run desktop:all
 ```
 
-The command starts **UniMQ qualification** on the repository’s default branch. To build another branch already on GitHub, pass `-- --ref <branch>`. Download the macOS (Intel and Apple Silicon), Windows, and Linux executables from the workflow run’s artifacts. [Workflow](../.github/workflows/unimq-qualification.yml) · [GitHub CLI](https://cli.github.com/)
+The command builds macOS locally, sends the current desktop source snapshot to the native builders, and collects all installers in `desktop-dist/<run>/` under `macos/`, `linux/`, and `windows/`. It excludes local configuration, credentials, databases, dependencies, and previously built files from the snapshot. When running from Linux or Windows, set `UNIMQ_MACOS_BUILDER` and the variable for the other remote platform. Use `npm run desktop:all -- --local` to collect just the current machine’s installers in the same folder structure.
 
 The Hono CLI can inspect or exercise the local API without starting Next.js. Pass `--external better-sqlite3` so the checker can load the native SQLite binding.
