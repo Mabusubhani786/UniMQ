@@ -29,6 +29,8 @@ On Vercel, Connections initializes a separate SQLite database in the browser and
 
 ## Local SQLite and API
 
+Copy `.env.example` to `.env` to set the local database path. Use `.env.local` for machine-specific overrides.
+
 `UNIMQ_DB_PATH` selects the database and defaults to `.data/unimq.sqlite`. Relative paths resolve from the app directory. `npm run db:init` initializes the web schema or upgrades a v1 database to the 60-table v2 schema. The upgrade removes 11 unused browser ledgers and aborts if any hold records. Workspace connections persist settings and membership in SQLite and keep connection state in memory. Existing databases retain their legacy tables and records. Public CA certificates imported from PEM or DER are stored with a profile. A password entered in the connection form is saved in the system credential store when you choose **Save** or **Save & Connect**. SQLite holds only its reference. Supply client certificate credentials for each connection. [Migration 001](app/database/UniMQ_Schema_v1.0.sql)
 
 | API resource | Operations |
