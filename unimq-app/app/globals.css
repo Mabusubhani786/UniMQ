@@ -1075,7 +1075,7 @@ kbd {
     [data-slot="input-group-control"],
     [data-slot="gooey-input-control"]
   ),
-  .form-stack textarea:not([data-slot="input-group-control"]),
+  .form-stack textarea:not([data-slot]),
   select
 ) {
   width: 100%;
@@ -1088,7 +1088,7 @@ kbd {
     [data-slot="input-group-control"],
     [data-slot="gooey-input-control"]
   ),
-  .form-stack textarea:not([data-slot="input-group-control"]),
+  .form-stack textarea:not([data-slot]),
   select
 ) {
   min-height: 36px;
@@ -1100,6 +1100,13 @@ kbd {
 .form-stack [data-slot="input-group"]:has(> input:focus-visible) {
   border-color: var(--ring);
 }
+
+:is([data-slot="input"], [data-slot="textarea"]):focus,
+[data-slot="input-group"]:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
 .form-stack [data-slot="input-group"] [data-slot="button"] {
   min-height: 0;
 }
@@ -1293,7 +1300,7 @@ kbd {
         [data-slot="input-group-control"],
         [data-slot="gooey-input-control"]
       ),
-      textarea:not([data-slot="input-group-control"]),
+      textarea:not([data-slot]),
       select
     ) {
     font-size: 16px;
@@ -1879,18 +1886,6 @@ kbd {
 
 .connection-dialog-body.form-stack label {
   font-size: 12px;
-}
-
-.connection-dialog :is([data-slot="input"], [data-slot="input-group"]) {
-  background-color: var(--card);
-}
-
-.connection-dialog :is([data-slot="input"], [data-slot="input-group"]):not(
-  :focus-within,
-  [aria-invalid="true"],
-  :has([aria-invalid="true"])
-) {
-  border-color: var(--border);
 }
 
 .connection-fields[data-slot="field-group"] {
