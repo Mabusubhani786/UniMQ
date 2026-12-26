@@ -77,8 +77,6 @@ npm run dev
 
 The web server initializes or verifies its local SQLite database at startup. Open the workbench at `http://127.0.0.1:3000`. The default development database is `unimq-app/.data/unimq.sqlite`. [Application setup and SQLite configuration](unimq-app/README.md#local-sqlite-and-api)
 
-From `unimq-app/`, run `npm run build:desktop` on each target operating system to build the macOS, Windows, and Linux installers locally, or use `npm run desktop:all` with native SSH builders to collect all installers in one run. [Desktop setup](unimq-app/README.md#build-the-desktop-app)
-
 From `unimq-app/`, run `npm run db:test`, `npm run api:test`, `npm run api:e2e`, `npm run typecheck`, and `npm run lint`. The broker suite exercises the workbench against a disposable loopback broker and independent MQTT clients. [Application verification](unimq-app/README.md#verification)
 
 ## Project documents
@@ -86,8 +84,6 @@ From `unimq-app/`, run `npm run db:test`, `npm run api:test`, `npm run api:e2e`,
 | Document | Purpose |
 | --- | --- |
 | [Product requirements](PRD_UniMQ/UniMQ_PRD_v1.0.md) | Full requirements, priorities, acceptance criteria, and product decisions |
-| [PRD feature status](tasks/status.md) | Implemented capabilities, pending requirements, and acceptance evidence |
-| [Implementation plan](tasks/plan.md) and [task checklist](tasks/todo.md) | Delivery order, dependencies, and verification criteria |
 | [Source requirements](PRD_UniMQ/UniMQ_Requirements.md) | Original workflows and product brief |
 | [System architecture](PRD_UniMQ/UniMQ_System_Architecture_v1.0.md) | Runtime boundaries, data ownership, and verification strategy |
 | [Technology stack](PRD_UniMQ/TECH_STACK.md) | Current implementation, target platforms, and technology selections |

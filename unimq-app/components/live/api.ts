@@ -1,10 +1,7 @@
 import { toast } from "sonner"
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  if (
-    document.documentElement.hasAttribute("data-browser-workbench") ||
-    document.documentElement.hasAttribute("data-client-workbench")
-  ) {
+  if (document.documentElement.hasAttribute("data-browser-workbench")) {
     const { browserRequest } = await import("./browser-workbench")
     return (await browserRequest(path, init)) as T
   }
