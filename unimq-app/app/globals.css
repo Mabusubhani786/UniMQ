@@ -56,6 +56,7 @@ nextjs-portal {
 }
 
 :root {
+  --action-height: 28px;
   --background: #f2f4f3;
   --foreground: #22333b;
   --card: #fcfdfc;
@@ -187,9 +188,6 @@ nextjs-portal {
   :where(button, a[href], summary, [tabindex="0"]):focus-visible {
     text-decoration: underline;
     text-underline-offset: 4px;
-  }
-  :where(input:not([type="checkbox"], [type="radio"]), select, textarea):focus-visible {
-    background-color: var(--input-focus-fill);
   }
   h1 {
     font-size: 1.375rem;
@@ -875,9 +873,6 @@ kbd {
   background: var(--sidebar);
   color: var(--muted-foreground);
 }
-.search-field:focus-within {
-  background-color: var(--input-focus-fill);
-}
 .search-field svg {
   width: 15px;
   height: 15px;
@@ -1346,7 +1341,6 @@ kbd {
   .form-stack [data-slot="input-group-control"] {
     font-size: 16px;
   }
-  .dialog-content [data-slot="button"],
   .glass-tabs button {
     min-height: 44px;
   }
@@ -1495,7 +1489,6 @@ kbd {
 
 .app-header .app-header-menu,
 .app-header .app-header-action {
-  min-height: 32px;
   border-radius: 8px;
   background: var(--card);
 }
@@ -2130,11 +2123,6 @@ kbd {
     min-height: clamp(180px, 37dvh, 390px);
   }
 
-  .live-session:has([data-mobile-pane="payload"])
-    .inspector-actions
-    > :is(a, button) {
-    min-height: 40px;
-  }
 }
 
 @media (min-width: 1720px) {
@@ -2268,13 +2256,6 @@ kbd {
   padding-top: 8px;
 }
 
-@media (max-width: 599px) {
-  .inspector-actions > [data-slot="button"] {
-    min-height: 44px;
-  }
-}
-
-
 .workspace-connection-controls,
 .workspace-profile-toolbar {
   display: flex;
@@ -2331,16 +2312,23 @@ kbd {
   .connection-templates button { min-height: 74px; border-radius: 12px; }
 }
 
-.connection-card[data-slot="card"] {
+.connection-card-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: center;
-  gap: 6px;
-  padding: 6px 16px;
-  border: 1px solid var(--border);
-  border-inline-start: 3px solid var(--connection-state, var(--border));
+  grid-template-columns: minmax(0, 25rem);
+  align-items: start;
+  gap: 16px;
+}
+
+.connection-card[data-slot="card"] {
+  min-width: 0;
+  gap: 0;
+  padding: 0;
   border-radius: 14px;
   box-shadow: var(--shadow-card);
+}
+
+.connection-card[data-slot="card"]:hover {
+  border-color: var(--input);
 }
 
 .connection-card[data-state="disconnected"] {
@@ -2353,22 +2341,41 @@ kbd {
   --connection-state-fill: var(--connection-online-fill);
 }
 
-.connection-card .connection-card-identity {
+.connection-card[data-state="connecting"] {
+  --connection-state: var(--status-pending-text);
+  --connection-state-fill: var(--status-pending);
+}
+
+.connection-card .connection-card-header {
   display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px 10px;
+}
+
+.connection-card-identity {
+  display: flex;
+  min-width: 0;
   align-items: center;
   gap: 10px;
-  padding: 0;
+}
+
+.connection-card-tools {
+  display: flex;
+  flex: none;
+  gap: 2px;
 }
 
 .connection-card-icon {
   display: grid;
   flex: none;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--muted);
+  background: var(--popover);
   color: var(--primary);
 }
 
@@ -2389,8 +2396,8 @@ kbd {
 .connection-card .connection-card-details {
   display: grid;
   min-width: 0;
-  gap: 6px;
-  padding: 0;
+  gap: 8px;
+  padding: 0 14px 10px;
 }
 
 .connection-card-endpoint {
@@ -2398,6 +2405,7 @@ kbd {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
+  padding: 6px 9px;
   font-size: 12px;
 }
 
@@ -2408,16 +2416,9 @@ kbd {
   background: var(--background);
 }
 
-.connection-card-endpoint,
-.connection-security[data-compact="true"] {
-  padding: 3px 10px;
-}
-
 .connection-card .connection-card-actions {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
-  padding: 0;
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--border);
 }
 
 .connection-security {
@@ -2439,16 +2440,8 @@ kbd {
 .connection-security [data-slot="switch-thumb"][data-checked] { background: var(--primary-foreground); }
 .connection-security [data-slot="switch"][aria-describedby][data-checked] { opacity: 1; }
 
-.connection-security[data-compact="true"] {
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-}
-
 .connection-security[data-compact="true"] .connection-security-row {
-  flex: 1 1 auto;
-  padding: 0;
-  border: 0;
+  padding: 5px 9px;
 }
 
 .connection-security[data-compact="true"] .connection-security-row > :first-child { display: none; }
@@ -2458,21 +2451,15 @@ kbd {
   background: var(--connection-accent-fill);
 }
 
-@media (min-width: 720px) {
-  .connection-card[data-slot="card"] {
-    grid-template-columns: minmax(145px, 0.75fr) minmax(240px, 2fr) auto;
+@media (min-width: 768px) {
+  .connection-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 25rem));
   }
 }
 
-@media (min-width: 1100px) {
-  .connection-card[data-slot="card"] {
-    grid-template-columns: minmax(0, 180px) minmax(0, 1fr) auto;
-  }
-
-  .connection-card .connection-card-details {
-    grid-template-columns: minmax(205px, 1fr) auto;
-    align-items: center;
-    gap: 14px;
+@media (min-width: 1024px) {
+  .connection-card-grid {
+    grid-template-columns: repeat(3, minmax(0, 25rem));
   }
 }
 
@@ -2480,7 +2467,6 @@ kbd {
   .app-header-inner { min-height: 50px; gap: 8px; }
   .app-brand-group { gap: 8px; }
   .app-header .app-page-header .actions > div { max-width: 100%; }
-  .app-header .app-page-header .actions :is(button, a) { min-height: 36px; }
   .connection-dialog[data-slot="dialog-content"] { max-height: calc(100dvh - 16px); }
 
   .app-page-context:has(.screen-header > .actions),
@@ -2514,12 +2500,51 @@ kbd {
   .live-payload-content.form-stack { gap: 8px; }
 }
 
-[data-slot="button"]:focus-visible,
-:is([data-slot="input"], [data-slot="textarea"], [data-slot="input-group-control"]):focus {
+[data-slot="button"]:focus-visible {
   outline: none;
 }
 
-:is([data-slot="input"], [data-slot="textarea"]):focus,
-[data-slot="input-group"]:focus-within {
-  background-color: var(--input-focus-fill);
+.destructive-action[data-slot="button"] {
+  background-color: rgba(57, 48, 38, 0.1);
+  color: var(--destructive);
+}
+
+.destructive-action[data-slot="button"]:hover {
+  background-color: rgba(57, 48, 38, 0.2);
+}
+
+.dark .destructive-action[data-slot="button"] {
+  background-color: rgba(227, 221, 213, 0.2);
+}
+
+.dark .destructive-action[data-slot="button"]:hover {
+  background-color: rgba(227, 221, 213, 0.3);
+}
+
+@media (pointer: coarse) {
+  :root { --action-height: 44px; }
+}
+
+[class~="group/button"]:not(.connection-templates *, [data-slot="input-group"] *, [data-slot="gooey-input-trigger"]) {
+  height: var(--action-height);
+  min-height: var(--action-height);
+  font-size: var(--text-xs);
+}
+
+[class~="group/button"]:is(.size-6, .size-7, .size-8, .size-9):not([data-slot="input-group"] *) {
+  width: var(--action-height);
+}
+
+:is([data-slot="input"], [data-slot="textarea"], [data-slot="input-group"], [data-slot="combobox-chips"], select[data-slot="native-select"]) {
+  background-color: var(--background);
+  color: var(--foreground);
+}
+
+:is([data-slot="input"], [data-slot="textarea"], [data-slot="input-group"], [data-slot="combobox-chips"], select[data-slot="native-select"]):not([aria-invalid="true"], :has([aria-invalid="true"])) {
+  border-color: var(--border);
+  box-shadow: none;
+}
+
+:is([data-slot="combobox-content"], [data-slot="dropdown-menu-content"]) {
+  animation: none;
 }

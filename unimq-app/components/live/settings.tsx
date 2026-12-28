@@ -448,7 +448,7 @@ export function WorkspaceSettings({
                         >
                           Cancel
                         </DialogClose>
-                        <SubmitButton variant="destructive" disabled={deleting}>
+                        <SubmitButton variant="destructive" className="destructive-action" disabled={deleting}>
                           Delete workspace
                         </SubmitButton>
                       </DialogFooter>

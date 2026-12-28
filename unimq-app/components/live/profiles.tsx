@@ -709,7 +709,7 @@ export function WorkspaceConnections({
         </div>
       </div>
       {matches.length ? (
-        <div className="grid gap-3">
+        <div className="connection-card-grid">
           {matches.map((profile) => (
             <ProfileCard
               key={profile.id}
@@ -718,15 +718,6 @@ export function WorkspaceConnections({
               browser={browser}
             />
           ))}
-          <NewProfile
-            {...newProfile}
-            trigger={
-              <Button variant="outline" className="h-10 w-full border-dashed text-muted-foreground">
-                <Plus data-icon="inline-start" />
-                Add another broker connection
-              </Button>
-            }
-          />
         </div>
       ) : profiles.length ? (
         <EmptyState className="empty-state" role="status">
@@ -1068,33 +1059,101 @@ export function ProfileCard({
   }
 
   return (
-    <Card size="sm" className="connection-card" data-state={browser ? undefined : state}>
-      <CardHeader className="connection-card-identity">
-        <span className="connection-card-icon"><Server aria-hidden="true" /></span>
-        <div className="grid min-w-0 justify-items-start gap-1">
-          <CardTitle className="w-full min-w-0">
-            <h3 className="text-sm leading-tight">
-              <TruncatedText
-                render={browser ? undefined : (
-                  <Link
-                    ref={statusLink}
-                    href={state === "connected" ? workbench : "/connections"}
-                    onNavigate={(event) => {
-                      if (state === "connected") return
-                      event.preventDefault()
-                      if (statusLink.current) void openConnection(statusLink.current)
-                    }}
-                  />
-                )}
-                text={profile.name}
-                maxCharacters={32}
-              />
-            </h3>
-          </CardTitle>
-          <Badge variant="outline" data-state={state} className="connection-card-status">
-            <span aria-hidden="true" />
-            {browser ? "Saved" : status}
-          </Badge>
+    <Card size="sm" role="article" className="connection-card" data-state={browser ? undefined : state}>
+      <CardHeader className="connection-card-header">
+        <div className="connection-card-identity">
+          <span className="connection-card-icon"><Server aria-hidden="true" /></span>
+          <div className="grid min-w-0 justify-items-start gap-1">
+            <CardTitle className="w-full min-w-0">
+              <h3 className="text-sm leading-tight">
+                <TruncatedText
+                  render={browser ? undefined : (
+                    <Link
+                      ref={statusLink}
+                      href={state === "connected" ? workbench : "/connections"}
+                      onNavigate={(event) => {
+                        if (state === "connected") return
+                        event.preventDefault()
+                        if (statusLink.current) void openConnection(statusLink.current)
+                      }}
+                    />
+                  )}
+                  text={profile.name}
+                  maxCharacters={32}
+                />
+              </h3>
+            </CardTitle>
+            <Badge variant="outline" data-state={state} className="connection-card-status">
+              <span aria-hidden="true" />
+              {browser ? "Saved" : status}
+            </Badge>
+          </div>
+        </div>
+        <div className="connection-card-tools">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            disabled={locked}
+            aria-label={`Edit ${profile.name}`}
+            aria-haspopup="dialog"
+            title={
+              disconnected ? "Edit profile" : "Disconnect before editing"
+            }
+            onClick={(event) => {
+              editTrigger.current = event.currentTarget
+              setEditor("profile")
+            }}
+          >
+            <Pencil aria-hidden="true" />
+          </Button>
+          <ConnectionDialog
+            title={`Delete ${profile.name}?`}
+            description="This removes the connection from workspaces and retires its saved password."
+            open={deleteOpen}
+            onOpenChange={(open) => {
+              if (!deleting) setDeleteOpen(open)
+            }}
+            trigger={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                disabled={locked}
+                aria-label={`Delete ${profile.name}`}
+                title={
+                  disconnected
+                    ? "Delete profile"
+                    : "Disconnect before deleting"
+                }
+              >
+                <Trash2 aria-hidden="true" />
+              </Button>
+            }
+          >
+            <form action={remove} className="connection-dialog-form">
+              {deleteError && (
+                <div className="connection-dialog-body">
+                  <p role="alert">{deleteError}</p>
+                </div>
+              )}
+              <DialogFooter className="connection-dialog-footer">
+                <DialogClose
+                  render={
+                    <Button variant="outline" size="xs" disabled={deleting} />
+                  }
+                >
+                  Cancel
+                </DialogClose>
+                <SubmitButton
+                  variant="destructive"
+                  className="destructive-action"
+                  size="xs"
+                  disabled={deleting}
+                >
+                  Delete
+                </SubmitButton>
+              </DialogFooter>
+            </form>
+          </ConnectionDialog>
         </div>
       </CardHeader>
       <CardContent className="connection-card-details">
@@ -1123,9 +1182,9 @@ export function ProfileCard({
               </Button>
             </dd>
           </div>
-          <div className="grid gap-0.5">
+          <div className="grid gap-0.5 text-right">
             <dt className="text-[11px] font-medium text-muted-foreground">Protocol</dt>
-            <dd className="flex flex-wrap items-center gap-1">
+            <dd className="flex flex-wrap items-center justify-end gap-1">
               <Badge variant="outline" className="mono bg-card">
                 MQTT {profile.protocol}
               </Badge>
@@ -1144,91 +1203,30 @@ export function ProfileCard({
           }}
         />
       </CardContent>
-      <CardFooter className="connection-card-actions">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          disabled={locked}
-          aria-label={`Edit ${profile.name}`}
-          aria-haspopup="dialog"
-          title={
-            disconnected ? "Edit profile" : "Disconnect before editing"
-          }
-          onClick={(event) => {
-            editTrigger.current = event.currentTarget
-            setEditor("profile")
-          }}
-        >
-          <Pencil aria-hidden="true" />
-        </Button>
-        <ConnectionDialog
-          title={`Delete ${profile.name}?`}
-          description="This removes the connection from workspaces and retires its saved password."
-          open={deleteOpen}
-          onOpenChange={(open) => {
-            if (!deleting) setDeleteOpen(open)
-          }}
-          trigger={
+      {!browser && (
+        <CardFooter className="connection-card-actions">
+          {disconnected ? (
             <Button
-              variant="ghost"
-              size="icon-sm"
+              className="w-full"
               disabled={locked}
-              aria-label={`Delete ${profile.name}`}
-              title={
-                disconnected
-                  ? "Delete profile"
-                  : "Disconnect before deleting"
-              }
+              aria-busy={opening || undefined}
+              onPointerEnter={() => router.prefetch(`${workbench}?connecting=1`)}
+              onFocus={() => router.prefetch(`${workbench}?connecting=1`)}
+              onClick={(event) => void openConnection(event.currentTarget)}
             >
-              <Trash2 aria-hidden="true" />
+              {opening ? <Spinner data-icon="inline-start" /> : <PlugZap data-icon="inline-start" aria-hidden="true" />}
+              {opening ? "Connecting…" : "Connect"}
             </Button>
-          }
-        >
-          <form action={remove} className="connection-dialog-form">
-            {deleteError && (
-              <div className="connection-dialog-body">
-                <p role="alert">{deleteError}</p>
-              </div>
-            )}
-            <DialogFooter className="connection-dialog-footer">
-              <DialogClose
-                render={
-                  <Button variant="outline" size="xs" disabled={deleting} />
-                }
-              >
-                Cancel
-              </DialogClose>
-              <SubmitButton
-                variant="destructive"
-                size="xs"
-                disabled={deleting}
-              >
-                Delete
+          ) : (
+            <form action={disconnect} className="grid w-full gap-1">
+              <SubmitButton variant="outline" disabled={disconnecting}>
+                {state === "connected" ? "Disconnect" : "Cancel connection"}
               </SubmitButton>
-            </DialogFooter>
-          </form>
-        </ConnectionDialog>
-        {!browser && disconnected && (
-          <Button
-            disabled={locked}
-            aria-busy={opening || undefined}
-            onPointerEnter={() => router.prefetch(`${workbench}?connecting=1`)}
-            onFocus={() => router.prefetch(`${workbench}?connecting=1`)}
-            onClick={(event) => void openConnection(event.currentTarget)}
-          >
-            {opening ? <Spinner data-icon="inline-start" /> : <PlugZap data-icon="inline-start" aria-hidden="true" />}
-            {opening ? "Connecting…" : "Connect"}
-          </Button>
-        )}
-        {!browser && !disconnected && (
-          <form action={disconnect} className="grid gap-1">
-            <SubmitButton variant="outline" disabled={disconnecting}>
-              {state === "connected" ? "Disconnect" : "Cancel connection"}
-            </SubmitButton>
-            {error && <p role="alert" className="text-xs">{error}</p>}
-          </form>
-        )}
-      </CardFooter>
+              {error && <p role="alert" className="text-xs">{error}</p>}
+            </form>
+          )}
+        </CardFooter>
+      )}
       <ConnectionDialog
         open={editor !== null}
         onOpenChange={(open) => {

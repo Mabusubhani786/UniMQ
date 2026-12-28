@@ -99,11 +99,6 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   }, [pathname, router])
 
   useEffect(() => {
-    if (menuOpen && connected && pathname !== workbenchPath)
-      router.prefetch(workbenchPath)
-  }, [connected, menuOpen, pathname, router, workbenchPath])
-
-  useEffect(() => {
     let controller: AbortController | undefined
     async function load() {
       controller?.abort()
@@ -260,7 +255,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               className="w-52"
             >
               <DropdownMenuGroup>
-                {views.map((key) => {
+                {(["connections", "settings"] as const).map((key) => {
                   const { title, path, icon: Icon } = navigation[key]
                   return (
                     <DropdownMenuItem
@@ -268,7 +263,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                       className="aria-[current=page]:bg-accent"
                       render={
                         <Link
-                          href={key === "workbench" ? workbenchPath : path}
+                          href={path}
                           aria-current={view === key ? "page" : undefined}
                           onNavigate={() => setMenuOpen(false)}
                         />

@@ -250,6 +250,7 @@ export function GooeyInput({
           ) : (
             <Button
               ref={triggerRef}
+              data-slot="gooey-input-trigger"
               type="button"
               disabled={disabled}
               onClick={handleExpand}
