@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs"
 import { createRequire } from "node:module"
-import { dirname, join, relative, resolve } from "node:path"
+import { basename, dirname, join, relative, resolve } from "node:path"
 
 const [nodeMajor, nodeMinor] = process.versions.node.split(".").map(Number)
 if (process.platform === "darwin" && (nodeMajor !== 22 || nodeMinor < 18))
@@ -38,15 +38,30 @@ const aliases = new Set(readdirSync(standalone, { recursive: true, withFileTypes
     standalone, join(entry.parentPath, entry.name)
   ).split(/[\\/]/)[0]))
   .map(entry => join(entry.parentPath, entry.name)))
+const sqlitePlatform = target.endsWith("-musl") ? "linuxmusl" : process.platform
+const sqlitePrebuild = `${sqlitePlatform}-${process.arch}.node`
+const nativeTarget = `-${sqlitePlatform}-${process.arch}`
+const copyOptions = {
+  recursive: true,
+  filter(source) {
+    if (aliases.has(source)) return false
+    const parent = dirname(source)
+    // linuxdeploy scans every ELF library, including unused musl prebuilds.
+    if (basename(parent) === "prebuilds" &&
+      basename(dirname(parent)) === "better-sqlite3" && source.endsWith(".node"))
+      return basename(source) === sqlitePrebuild
+    if (process.platform === "linux" && basename(parent) === "@img" &&
+      /^sharp(?:-libvips)?-linux(?:musl)?-/.test(basename(source)))
+      return basename(source).endsWith(nativeTarget)
+    return true
+  },
+}
 for (const entry of serverEntries)
-  cpSync(join(standalone, entry), join(server, entry), {
-    recursive: true,
-    filter: source => !aliases.has(source),
-  })
+  cpSync(join(standalone, entry), join(server, entry), copyOptions)
 for (const alias of aliases) {
   const destination = join(server, relative(standalone, alias))
   mkdirSync(dirname(destination), { recursive: true })
-  cpSync(realpathSync(alias), destination, { recursive: true })
+  cpSync(realpathSync(alias), destination, copyOptions)
 }
 cpSync(".next/static", join(server, ".next/static"), { recursive: true })
 cpSync("public", join(server, "public"), { recursive: true })
