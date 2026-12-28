@@ -62,10 +62,12 @@ export function BrokerContext({
   name,
   host,
   connected,
+  connecting = false,
 }: {
   name: string
   host: string
   connected: boolean
+  connecting?: boolean
 }) {
   return (
     <span className="broker-context font-normal" data-connected={connected}>
@@ -74,7 +76,7 @@ export function BrokerContext({
       <span className="broker-host mono">{host}</span>
       <span className="broker-status" role="status">
         <span className="broker-status-dot" aria-hidden="true" />
-        {connected ? "Connected" : "Disconnected"}
+        {connected ? "Connected" : connecting ? "Connecting…" : "Disconnected"}
       </span>
     </span>
   )
@@ -85,21 +87,26 @@ export function ScreenHeader({
   children,
   scope,
   subtitle,
+  avatar,
 }: {
   title: ReactNode
   children?: ReactNode
   scope?: string
   subtitle?: string
+  avatar?: string
 }) {
   const target = useContext(ScreenHeaderTarget)
   const content = (
     <>
-      <div>
-        <h1>
-          {title}
-          {scope && ` — ${scope}`}
-        </h1>
-        {subtitle && <p className="muted">{subtitle}</p>}
+      <div className="screen-header-identity" data-workspace={avatar !== undefined || undefined}>
+        {avatar !== undefined && <span className="workspace-preview-avatar" aria-hidden="true">{avatar}</span>}
+        <div className="min-w-0">
+          <h1 title={typeof title === "string" ? title : undefined}>
+            {title}
+            {scope && ` — ${scope}`}
+          </h1>
+          {subtitle && <p className="muted">{subtitle}</p>}
+        </div>
       </div>
       {children && <div className="actions">{children}</div>}
     </>
@@ -115,22 +122,26 @@ export function ScreenHeader({
 export function GlassDialog({
   title,
   description,
+  icon,
   children,
   trigger,
   sheet = false,
   className,
   open,
   onOpenChange,
+  initialFocus,
   finalFocus,
 }: {
   title: string
   description: string
+  icon?: ReactNode
   children: ReactNode
   trigger?: ReactElement
   sheet?: boolean
   className?: string
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  initialFocus?: DialogPrimitive.Popup.Props["initialFocus"]
   finalFocus?: DialogPrimitive.Popup.Props["finalFocus"]
 }) {
   return (
@@ -143,10 +154,12 @@ export function GlassDialog({
         >
           <DialogPrimitive.Popup
             className={cn("glass-overlay dialog-panel", className)}
+            initialFocus={initialFocus}
             finalFocus={finalFocus}
           >
             <header className="dialog-heading">
-              <div>
+              {icon}
+              <div className="min-w-0 flex-1">
                 <DialogTitle>{title}</DialogTitle>
                 <DialogDescription>{description}</DialogDescription>
               </div>
@@ -155,7 +168,7 @@ export function GlassDialog({
                   <Button
                     variant="ghost"
                     size="icon-xs"
-                    className="hover:bg-transparent dark:hover:bg-transparent"
+                    className={icon ? undefined : "hover:bg-transparent dark:hover:bg-transparent"}
                     aria-label="Close"
                   />
                 }

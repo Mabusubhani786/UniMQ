@@ -145,12 +145,11 @@ function TopicBranch({
     const contentWidth =
       Math.max(start.right, end?.right ?? start.right) - start.left
     const width = `calc(${contentWidth}px + 0.5rem)`
-    const color = "color-mix(in oklab, var(--primary) 24%, transparent)"
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches
     const flash = element.animate(
       [
-        { width, backgroundColor: color },
-        { width, backgroundColor: reduced ? color : "transparent" },
+        { width, opacity: 1 },
+        { width, opacity: reduced ? 1 : 0 },
       ],
       { duration: reduced ? 800 : 650, easing: "ease-out" }
     )
@@ -174,7 +173,7 @@ function TopicBranch({
             ref={activity}
             data-topic-activity=""
             aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 left-0 -z-10 w-0 max-w-full rounded-[5px]"
+            className="pointer-events-none absolute inset-y-0 left-0 -z-10 w-0 max-w-full rounded-[5px] bg-[var(--topic-flash)] opacity-0"
           />
           <span ref={label} className="inline-flex shrink-0">
             <TreeLabel className="flex-none overflow-visible font-medium whitespace-nowrap">

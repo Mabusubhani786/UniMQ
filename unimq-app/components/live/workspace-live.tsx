@@ -2,7 +2,6 @@
 
 import { useRouter } from "next/navigation"
 import {
-  useActionState,
   useEffect,
   useMemo,
   useReducer,
@@ -17,7 +16,6 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ContentSkeleton, Skeleton } from "@/components/ui/skeleton"
-import { SubmitButton } from "@/components/ui/submit-button"
 import {
   Card,
   CardContent,
@@ -57,7 +55,7 @@ import {
 } from "@/lib/topic-preferences"
 import { initLiveDisplay, updateLiveDisplay } from "@/lib/live-display"
 import type { workspaceLive } from "@/server/workbench/broker"
-import { actionFailure, actionSuccess, api, errorText } from "./api"
+import { actionFailure, actionSuccess, api, errorText, takeProfileConnection } from "./api"
 import { Composer } from "./composer"
 import { LiveExport } from "./live-export"
 import { PanelInfo } from "./panel-info"
@@ -74,6 +72,7 @@ type MessagePreview = Pick<
 >
 
 type PayloadMode = "raw" | "difference"
+type WorkbenchPane = "topics" | "payload" | "history"
 
 function MessagePayload({
   message,
@@ -299,10 +298,12 @@ function MessagePayload({
 export function WorkspaceLive({
   profile,
   initial,
+  connecting,
   initialTopicPreferences = defaultTopicPreferences,
 }: {
   profile: Profile
   initial: Snapshot
+  connecting: boolean
   initialTopicPreferences?: TopicPreferences
 }) {
   const router = useRouter()
@@ -326,6 +327,15 @@ export function WorkspaceLive({
     selection?.id ??
     data.topics.find(({ topic }) => topic === selection?.path)?.id
   const [selectedMessage, setSelectedMessage] = useState<number>()
+  const [pane, setPane] = useState<WorkbenchPane>("topics")
+  const paneSwitch = useRef<HTMLDivElement>(null)
+  const inspectorHeading = useRef<HTMLDivElement>(null)
+  const focusInspector = useRef(false)
+  useEffect(() => {
+    if (pane !== "payload" || !focusInspector.current) return
+    focusInspector.current = false
+    inspectorHeading.current?.focus()
+  }, [pane])
   const [publishTopic, setPublishTopic] = useState("")
   const [search, setSearch] = useState("")
   const topicPreferences = useSyncExternalStore(
@@ -338,22 +348,46 @@ export function WorkspaceLive({
   const startingLive = useRef(false)
   const wasConnected = useRef(initial.connected)
   const disconnectRequested = useRef(false)
-  const [connectionError, disconnect, disconnecting] = useActionState(
-    async () => {
-      try {
-        disconnectRequested.current = true
-        await api(profilePath + "/connection", { method: "DELETE" })
-        actionSuccess("MQTT disconnected", profile.name)
+  const pendingConnect = useRef<ReturnType<typeof takeProfileConnection>>(undefined)
+  const workbenchPath = `/workbench/${profile.id}`
+  const awaitingBroker = connecting && !latest.connected
+
+  useEffect(() => {
+    if (!connecting) return
+    pendingConnect.current ??= takeProfileConnection(profile.id)
+    if (!pendingConnect.current && !initial.connected) {
+      router.replace("/connections")
+      return
+    }
+    let current = true
+    void (pendingConnect.current ?? Promise.resolve(null)).then((error) => {
+      if (!current || window.location.pathname !== workbenchPath) return
+      if (error) {
+        actionFailure("MQTT connection failed", error)
         router.replace("/connections")
-        router.refresh()
-        return ""
-      } catch (error) {
-        disconnectRequested.current = false
-        return actionFailure("Couldn’t disconnect MQTT", error)
+      } else {
+        if (pendingConnect.current) actionSuccess("MQTT connected", profile.name)
+        window.history.replaceState(null, "", workbenchPath)
       }
-    },
-    ""
-  )
+    })
+    return () => {
+      current = false
+    }
+  }, [connecting, initial.connected, profile.id, profile.name, router, workbenchPath])
+
+  async function disconnect() {
+    if (disconnectRequested.current) return
+    disconnectRequested.current = true
+    router.replace("/connections")
+    try {
+      await api(profilePath + "/connection", { method: "DELETE" })
+      actionSuccess("MQTT disconnected", profile.name)
+      if (window.location.pathname === "/connections") router.refresh()
+    } catch (error) {
+      disconnectRequested.current = false
+      actionFailure("Couldn’t disconnect MQTT", error)
+    }
+  }
   useEffect(() => {
     if (!latest.canStart || latest.started || startingLive.current) return
     startingLive.current = true
@@ -372,8 +406,9 @@ export function WorkspaceLive({
       params.set("message", String(selectedMessage))
     if (bufferAfter !== undefined)
       params.set("bufferAfter", String(bufferAfter))
+    const query = params.toString()
     const events = new EventSource(
-      `/api${root}/events${params.size ? `?${params}` : ""}`
+      `/api${root}/events${query ? `?${query}` : ""}`
     )
     events.onmessage = ({ data }) => {
       const snapshot = JSON.parse(data) as Snapshot
@@ -381,7 +416,6 @@ export function WorkspaceLive({
         if (!disconnectRequested.current) {
           actionFailure("MQTT connection lost", profile.name)
           router.replace("/connections")
-          router.refresh()
         }
       }
       wasConnected.current = snapshot.connected
@@ -419,6 +453,7 @@ export function WorkspaceLive({
             name={profile.name}
             host={profile.host}
             connected={latest.connected}
+            connecting={connecting}
           />
         }
       >
@@ -487,22 +522,36 @@ export function WorkspaceLive({
           </HoverCard>
         </div>
         {latest.connected && (
-          <form action={disconnect}>
-            <SubmitButton variant="outline" disabled={disconnecting}>
-              Disconnect
-            </SubmitButton>
-          </form>
+          <Button variant="outline" onClick={() => void disconnect()}>
+            Disconnect
+          </Button>
         )}
       </ScreenHeader>
-      {(readError || startError || connectionError) && (
+      {(readError || startError) && (
         <Alert variant="destructive">
           <AlertDescription>
-            {readError || startError || connectionError}
+            {readError || startError}
           </AlertDescription>
         </Alert>
       )}
-      <div className="live-workbench-layout">
+      <div ref={paneSwitch} className="workbench-pane-switch">
+        <ToggleGroup
+          value={[pane]}
+          onValueChange={([next]) => {
+            if (next === "topics" || next === "payload" || next === "history") setPane(next)
+          }}
+          variant="outline"
+          multiple={false}
+          aria-label="Workbench pane"
+        >
+          <ToggleGroupItem value="topics" aria-controls="live-topics-pane">Topics</ToggleGroupItem>
+          <ToggleGroupItem value="payload" aria-controls="live-inspector-pane">Payload</ToggleGroupItem>
+          <ToggleGroupItem value="history" aria-controls="live-messages-pane">History</ToggleGroupItem>
+        </ToggleGroup>
+      </div>
+      <div className="live-workbench-layout" data-pane={pane}>
         <Card
+          id="live-topics-pane"
           className="live-workbench-pane min-w-0"
           size="sm"
           role="region"
@@ -543,26 +592,35 @@ export function WorkspaceLive({
                   setSelection({ path, id })
                   setSelectedMessage(undefined)
                   setPublishTopic(path.replace(/\/+$/, "") || path)
+                  if (paneSwitch.current?.getClientRects().length) {
+                    focusInspector.current = true
+                    setPane("payload")
+                  }
                 }}
               />
             ) : (
               <Empty
                 icon={Network}
                 title={
-                  data.topics.length ? "No matching topics" : "No messages yet"
+                  awaitingBroker
+                    ? "Connecting to broker…"
+                    : data.topics.length ? "No matching topics" : "No messages yet"
                 }
               >
                 {data.topics.length
                   ? "Clear or change the topic filter."
-                  : data.connected
-                    ? "Topics appear as subscribed messages arrive."
-                    : "Connect to see live topics."}
+                  : awaitingBroker
+                    ? "Waiting for the broker to accept the connection."
+                    : data.connected
+                      ? "Topics appear as subscribed messages arrive."
+                      : "Connect to see live topics."}
               </Empty>
             )}
           </CardContent>
         </Card>
         <div className="live-workbench-side">
           <Card
+            id="live-inspector-pane"
             className="live-workbench-pane min-w-0"
             size="sm"
             role="region"
@@ -572,6 +630,8 @@ export function WorkspaceLive({
               <div className="flex items-center gap-1">
                 <CardTitle
                   id="live-inspector-title"
+                  ref={inspectorHeading}
+                  tabIndex={-1}
                   role="heading"
                   aria-level={2}
                 >

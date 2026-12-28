@@ -55,7 +55,7 @@ export function TruncatedText({
       <TooltipTrigger
         render={render ?? <span />}
         className={cn(
-          "block min-w-0 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+          "block min-w-0 rounded-sm focus-visible:underline",
           className
         )}
         tabIndex={truncated ? 0 : undefined}

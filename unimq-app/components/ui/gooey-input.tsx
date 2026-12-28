@@ -254,7 +254,7 @@ export function GooeyInput({
               disabled={disabled}
               onClick={handleExpand}
               className={cn(
-                "flex h-7 w-full cursor-pointer items-center justify-center gap-1.5 px-3 text-xs font-medium transition-[color,box-shadow] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50",
+                "flex h-7 w-full cursor-pointer items-center justify-center gap-1.5 px-3 text-xs font-medium transition-colors outline-none focus-visible:brightness-90 disabled:pointer-events-none disabled:opacity-50",
                 surfaceClass,
                 classNames?.trigger
               )}

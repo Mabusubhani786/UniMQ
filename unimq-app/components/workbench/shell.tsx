@@ -22,7 +22,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { SidebarHeader } from "@/components/ui/sidebar"
 import { BrandLogo } from "./brand-logo"
 import { BrokerContext, GlassDialog, ScreenHeaderTarget } from "./ui"
 import { WorkspaceCombobox } from "./workspace-combobox"
@@ -93,6 +92,17 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const [commandOpen, setCommandOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const menuTrigger = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (pathname !== navigation.connections.path) router.prefetch(navigation.connections.path)
+    if (pathname !== navigation.settings.path) router.prefetch(navigation.settings.path)
+  }, [pathname, router])
+
+  useEffect(() => {
+    if (menuOpen && connected && pathname !== workbenchPath)
+      router.prefetch(workbenchPath)
+  }, [connected, menuOpen, pathname, router, workbenchPath])
+
   useEffect(() => {
     let controller: AbortController | undefined
     async function load() {
@@ -151,8 +161,8 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       })
       actionSuccess("Workspace opened")
       setWorkspaceOpen(false)
-      router.push("/connections")
-      router.refresh()
+      if (pathname === "/connections") router.refresh()
+      else router.push("/connections")
     } catch (error) {
       setWorkspaceError(actionFailure("Couldn’t open workspace", error))
     } finally {
@@ -210,16 +220,17 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   }, [router, shortcuts, profileId, scopedProfileId])
 
   return (
-    <div className="app-shell" data-view={view}>
+    <div className="app-shell connection-theme" data-view={view}>
       <a className="skip-nav" href="#main-content">
         Skip to content
       </a>
       <header className="glass-chrome app-header">
-        <SidebarHeader className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 p-0">
-          <Link href="/">
-            <BrandLogo />
-          </Link>
-          <div className="min-w-0">
+        <div className="app-header-inner">
+          <div className="app-brand-group">
+            <Link href="/"><BrandLogo /></Link>
+            <span className="app-header-divider" aria-hidden="true">/</span>
+          </div>
+          <div className="app-page-context min-w-0">
             <div className="app-page-header" ref={setPageHeader} />
             {profile && (
               <BrokerContext
@@ -236,6 +247,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                   ref={menuTrigger}
                   variant="outline"
                   size="icon-sm"
+                  className="app-header-menu"
                   aria-label="Open navigation menu"
                   title="Menu"
                 />
@@ -303,7 +315,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               </DropdownMenuGroup>
             </DropdownMenuContent>
           </DropdownMenu>
-        </SidebarHeader>
+        </div>
       </header>
       <GlassDialog
         open={workspaceOpen}

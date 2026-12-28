@@ -270,12 +270,15 @@ export const workbenchRoutes = routes
         409,
         "Disconnect the broker before editing its profile"
       )
-    const { revision, password, ...input } = await body(
+    const { revision, password, workspaceId, ...input } = await body(
       c,
-      profileWithPassword.extend({ revision: z.number().int().positive() })
+      profileWithPassword.extend({
+        revision: z.number().int().positive(),
+        workspaceId: id.optional(),
+      })
     )
     return c.json(
-      saveProfile(input, { id: profileId(c), revision }, undefined, password)
+      saveProfile(input, { id: profileId(c), revision }, workspaceId, password)
     )
   })
   .delete("/profiles/:profileId", (c) => {
@@ -289,13 +292,14 @@ export const workbenchRoutes = routes
   })
   .post("/profiles/:profileId/connect", async (c) => {
     const key = profileId(c)
-    const { rememberPassword, ...auth } = await body(
+    const { rememberPassword, revision: expectedRevision, ...auth } = await body(
       c,
       credentials.safeExtend({
         rememberPassword: z.boolean().optional(),
+        revision: z.number().int().positive().optional(),
       })
     )
-    let revision: number | undefined
+    let revision = expectedRevision
     if (rememberPassword && auth.password !== undefined) {
       if (connectionStatus(key).state !== "disconnected")
         throw new ApiError(409, "Disconnect before changing the saved password")
@@ -316,7 +320,7 @@ export const workbenchRoutes = routes
           reconnect: current.reconnect,
           persistentSession: current.persistentSession,
         },
-        { id: key, revision: current.revision },
+        { id: key, revision: expectedRevision ?? current.revision },
         undefined,
         auth.password
       )

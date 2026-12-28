@@ -1,3 +1,5 @@
+mod desktop;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
@@ -9,8 +11,16 @@ pub fn run() {
             .build(),
         )?;
       }
+      if !tauri::is_dev() {
+        desktop::start(app)?;
+      }
       Ok(())
     })
-    .run(tauri::generate_context!())
-    .expect("error while building tauri application");
+    .build(tauri::generate_context!())
+    .expect("error while building tauri application")
+    .run(|app, event| {
+      if matches!(event, tauri::RunEvent::Exit) {
+        desktop::stop(app);
+      }
+    });
 }

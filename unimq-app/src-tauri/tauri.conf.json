@@ -2,19 +2,21 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "unimq-app",
   "version": "0.1.0",
-  "identifier": "com.tauri.dev",
+  "identifier": "io.unimq.desktop",
   "build": {
-    "frontendDist": "../out",
+    "frontendDist": "desktop-ui",
     "devUrl": "http://127.0.0.1:3000",
     "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build"
+    "beforeBuildCommand": "node scripts/build-desktop.mjs"
   },
   "app": {
     "windows": [
       {
-        "title": "unimq-app",
-        "width": 800,
-        "height": 600,
+        "title": "UniMQ",
+        "width": 1120,
+        "height": 720,
+        "minWidth": 400,
+        "minHeight": 360,
         "resizable": true,
         "fullscreen": false
       }

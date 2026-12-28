@@ -1,11 +1,16 @@
 "use client"
 
 import {
+  ArrowRight,
   Cable,
   Copy,
+  Folder,
+  FolderPlus,
   Lock,
   Pencil,
+  PlugZap,
   Plus,
+  Search,
   SearchX,
   Server,
   ShieldCheck,
@@ -32,6 +37,8 @@ import {
 } from "@/components/ui/dialog"
 import {
   Empty as EmptyState,
+  EmptyContent,
+  EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
@@ -47,7 +54,6 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { SubmitButton } from "@/components/ui/submit-button"
 import { Input } from "@/components/ui/input"
-import { GooeyInput } from "@/components/ui/gooey-input"
 import { PasswordInput } from "@/components/ui/password-input"
 import {
   Field,
@@ -74,7 +80,6 @@ import {
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
-  cloneElement,
   startTransition,
   useActionState,
   useId,
@@ -85,9 +90,9 @@ import {
   type ReactNode,
   type Ref,
 } from "react"
-import { Empty, GlassDialog } from "@/components/workbench/ui"
+import { GlassDialog } from "@/components/workbench/ui"
 import { WorkspaceCombobox } from "@/components/workbench/workspace-combobox"
-import { actionFailure, actionSuccess, api } from "./api"
+import { actionFailure, actionSuccess, api, openProfileConnection } from "./api"
 import type { Profile } from "./types"
 
 async function fileText(value: FormDataEntryValue | null) {
@@ -217,51 +222,19 @@ function ConnectionSecurity({
   onChange,
   disabled,
   encryptionRef,
+  compact = false,
 }: {
   secure: boolean
   onChange: (value: boolean) => void
   disabled?: boolean
   encryptionRef?: Ref<HTMLElement>
+  compact?: boolean
 }) {
   const id = useId()
 
   return (
-    <div className="divide-y divide-foreground/10 rounded-[12px] border border-foreground/10 bg-card">
-      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 p-3">
-        <span className="grid size-7 place-items-center rounded-md bg-secondary text-secondary-foreground">
-          <ShieldCheck size={14} aria-hidden="true" />
-        </span>
-        <div className="min-w-0 space-y-0.5">
-          <span
-            id={`${id}-verification-label`}
-            className="block text-xs font-medium leading-tight"
-          >
-            Validate certificate
-          </span>
-          <p
-            id={`${id}-verification-note`}
-            className="text-[11px] leading-tight text-muted-foreground"
-          >
-            {secure ? "Broker identity check required" : "Applies when TLS is on"}
-          </p>
-        </div>
-        <Tooltip>
-          <TooltipTrigger
-            delay={200}
-            render={<span className="relative z-10 inline-flex h-5 items-center" />}
-          >
-            <Switch
-              size="sm"
-              checked
-              disabled
-              aria-labelledby={`${id}-verification-label`}
-              aria-describedby={`${id}-verification-note`}
-            />
-          </TooltipTrigger>
-          <TooltipContent>Enabled by policy</TooltipContent>
-        </Tooltip>
-      </div>
-      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 p-3">
+    <div className="connection-security" data-compact={compact}>
+      <div className="connection-security-row">
         <span className="grid size-7 place-items-center rounded-md bg-secondary text-secondary-foreground">
           <Lock size={14} aria-hidden="true" />
         </span>
@@ -274,7 +247,7 @@ function ConnectionSecurity({
             Encryption (TLS)
           </Label>
           <p className="text-[11px] leading-tight text-muted-foreground">
-            Protects data in transit
+            {compact ? (secure ? "TLS on" : "TLS off") : "Protects data in transit"}
           </p>
         </div>
         <Tooltip>
@@ -293,6 +266,40 @@ function ConnectionSecurity({
             />
           </TooltipTrigger>
           <TooltipContent>{secure ? "On" : "Off"}</TooltipContent>
+        </Tooltip>
+      </div>
+      <div className="connection-security-row">
+        <span className="grid size-7 place-items-center rounded-md bg-secondary text-secondary-foreground">
+          <ShieldCheck size={14} aria-hidden="true" />
+        </span>
+        <div className="min-w-0 space-y-0.5">
+          <span
+            id={`${id}-verification-label`}
+            className="block text-xs font-medium leading-tight"
+          >
+            Validate certificate
+          </span>
+          <p
+            id={`${id}-verification-note`}
+            className="text-[11px] leading-tight text-muted-foreground"
+          >
+            Required whenever TLS is on.
+          </p>
+        </div>
+        <Tooltip>
+          <TooltipTrigger
+            delay={200}
+            render={<span className="relative z-10 inline-flex h-5 items-center" />}
+          >
+            <Switch
+              size="sm"
+              checked
+              disabled
+              aria-labelledby={`${id}-verification-label`}
+              aria-describedby={`${id}-verification-note`}
+            />
+          </TooltipTrigger>
+          <TooltipContent>Required whenever TLS is on</TooltipContent>
         </Tooltip>
       </div>
     </div>
@@ -319,8 +326,8 @@ function ConnectionDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {trigger && <DialogTrigger render={trigger} />}
-      <DialogContent className="connection-dialog" finalFocus={finalFocus}>
-        <DialogHeader className="px-4 py-3 pr-14">
+      <DialogContent className="connection-dialog connection-theme" finalFocus={finalFocus}>
+        <DialogHeader className="connection-dialog-heading">
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="text-xs">
             {description}
@@ -332,34 +339,36 @@ function ConnectionDialog({
   )
 }
 
+type ConnectionPreset = { name: string; port: string; secure: boolean; host?: string }
+
 export function ProfileForm({
   profile,
   workspaceId,
   onSaved,
   initialSecure,
   browser = false,
+  preset,
 }: {
   profile?: Profile
   workspaceId?: string
   onSaved?: () => void
   initialSecure?: boolean
   browser?: boolean
+  preset?: ConnectionPreset
 }) {
   const router = useRouter()
   const initial = brokerTransports[profile?.transport ?? "tcp"]
   const [websocket, setWebsocket] = useState<boolean>(initial.websocket)
-  const [secure, setSecure] = useState(initialSecure ?? initial.secure)
+  const [secure, setSecure] = useState(initialSecure ?? preset?.secure ?? initial.secure)
   const transport = websocket ? (secure ? "wss" : "ws") : secure ? "tls" : "tcp"
   const [port, setPort] = useState<string | undefined>(
-    profile ? String(profile.port) : undefined
+    profile ? String(profile.port) : preset?.port
   )
-  const [name, setName] = useState(profile?.name ?? "")
-  const [host, setHost] = useState(profile?.host ?? "")
+  const [name, setName] = useState(profile?.name ?? preset?.name ?? "")
+  const [host, setHost] = useState(profile?.host ?? preset?.host ?? "")
   const [username, setUsername] = useState(profile?.username ?? "")
   const [password, setPassword] = useState("")
-  const [approvedTarget, setApprovedTarget] = useState(() =>
-    profile?.allowPlaintext ? plaintextTarget(profile) : null
-  )
+  const approvedTarget = profile?.allowPlaintext ? plaintextTarget(profile) : null
   const [mqttVersion, setMqttVersion] = useState(profile?.protocol ?? "3.1.1")
   const [websocketPath, setWebsocketPath] = useState(
     profile?.websocketPath ?? "/mqtt"
@@ -379,8 +388,6 @@ export function ProfileForm({
     username: username || null,
   })
   const needsPlaintextApproval = !secure && approvedTarget !== endpoint
-  const [savedTarget, setSavedTarget] =
-    useState<Pick<Profile, "id" | "revision">>()
   const [result, submit, pending] = useActionState(
     async (_: string, fields: FormData) => {
       try {
@@ -392,9 +399,7 @@ export function ProfileForm({
           (!needsPlaintextApproval ||
             operation === "save-plaintext" ||
             operation === "connect-plaintext")
-        const target =
-          savedTarget ??
-          (profile && { id: profile.id, revision: profile.revision })
+        const target = profile && { id: profile.id, revision: profile.revision }
         const ca = secure ? fields.get("ca") : null
         const caText = await fileText(ca)
         const pem = caText?.trimStart().startsWith("-----BEGIN")
@@ -414,52 +419,32 @@ export function ProfileForm({
               ? await fileBase64(ca)
               : undefined,
         }
-        if (connect) {
-          const result = await api<{
-            profile: Omit<Profile, "connection">
-            error: string | null
-          }>("/profiles/save-connect", {
-            method: "POST",
+        const credentials = connect
+          ? await connectionCredentials(fields)
+          : undefined
+        const saved = await api<Pick<Profile, "id" | "revision">>(
+          target ? `/profiles/${target.id}` : "/profiles",
+          {
+            method: target ? "PUT" : "POST",
             body: JSON.stringify({
-              profile: input,
-              target,
-              workspaceId,
-              rememberPassword: Boolean(password),
-              credentials: {
-                ...(await connectionCredentials(fields)),
-                password: password || undefined,
-                allowPlaintext,
-              },
+              ...input,
+              revision: target?.revision,
+              workspaceId: !target || connect ? workspaceId : undefined,
+              password: password || undefined,
             }),
-          })
-          if (result.error) {
-            const { id, revision } = result.profile
-            setSavedTarget({ id, revision })
-            setApprovedTarget(allowPlaintext ? endpoint : null)
-            router.refresh()
-            return actionFailure(
-              "Profile saved. MQTT connection failed",
-              result.error
-            )
           }
-          actionSuccess("MQTT connected", name)
+        )
+        if (connect) {
           onSaved?.()
-          router.push(`/workbench/${result.profile.id}`)
-          router.refresh()
+          const { href } = openProfileConnection(saved.id, {
+            ...credentials,
+            password: password || undefined,
+            allowPlaintext,
+            revision: saved.revision,
+          })
+          router.push(href)
           return ""
         }
-        await api(target ? `/profiles/${target.id}` : "/profiles", {
-          method: target ? "PUT" : "POST",
-          body: JSON.stringify(
-            target
-              ? {
-                  ...input,
-                  revision: target.revision,
-                  password: password || undefined,
-                }
-              : { ...input, workspaceId, password: password || undefined }
-          ),
-        })
         actionSuccess("Broker profile saved", name)
         onSaved?.()
         router.refresh()
@@ -473,7 +458,7 @@ export function ProfileForm({
 
   return (
     <form className="connection-dialog-form" action={submit}>
-      <div className="form-stack connection-dialog-body">
+      <FieldGroup className="form-stack connection-dialog-body">
         <Field>
           <FieldLabel htmlFor="broker-name">Connection name</FieldLabel>
           <Input
@@ -489,9 +474,9 @@ export function ProfileForm({
             <FieldLabel htmlFor="broker-protocol">Transport</FieldLabel>
             <BrokerCombobox
               id="broker-protocol"
-              options={["TCP", "WebSocket"]}
-              value={websocket ? "WebSocket" : "TCP"}
-              onChange={(option) => setWebsocket(option === "WebSocket")}
+              options={["MQTT", "WS"]}
+              value={websocket ? "WS" : "MQTT"}
+              onChange={(option) => setWebsocket(option === "WS")}
             />
           </Field>
           <Field>
@@ -504,7 +489,7 @@ export function ProfileForm({
             />
           </Field>
         </FieldGroup>
-        <FieldGroup className="connection-fields">
+        <FieldGroup className="connection-fields connection-endpoint-fields">
           <Field>
             <FieldLabel htmlFor="broker-host">Host</FieldLabel>
             <Input
@@ -569,9 +554,9 @@ export function ProfileForm({
         </FieldGroup>
         <ConnectionSecurity secure={secure} onChange={setSecure} />
         {needsPlaintextApproval && (
-          <FieldDescription>
-            TLS is off. Broker credentials and messages travel unencrypted.
-          </FieldDescription>
+          <Alert className="connection-warning">
+            <AlertDescription>TLS is off. Broker credentials and messages travel unencrypted.</AlertDescription>
+          </Alert>
         )}
         {secure && !browser && (
           <FieldGroup className="border-t pt-3">
@@ -601,15 +586,18 @@ export function ProfileForm({
             <AlertDescription>{result}</AlertDescription>
           </Alert>
         )}
-      </div>
+      </FieldGroup>
       <DialogFooter className="connection-dialog-footer">
+        <DialogClose render={<Button variant="ghost" disabled={pending} />}>
+          Cancel
+        </DialogClose>
         <SubmitButton
           name="operation"
           value={needsPlaintextApproval ? "save-plaintext" : "save"}
-          variant="outline"
+          variant={browser ? "default" : "outline"}
           disabled={pending}
         >
-          {needsPlaintextApproval ? "Save without TLS" : "Save"}
+          {needsPlaintextApproval ? "Save without TLS" : "Save connection"}
         </SubmitButton>
         {!browser && (
           <SubmitButton
@@ -619,9 +607,7 @@ export function ProfileForm({
           >
             {needsPlaintextApproval
               ? "Connect without TLS"
-              : savedTarget
-                ? "Retry connection"
-                : "Save & Connect"}
+              : "Save & Connect"}
           </SubmitButton>
         )}
       </DialogFooter>
@@ -633,10 +619,14 @@ export function NewProfile({
   workspaceId,
   workspaceName,
   browser = false,
+  trigger,
+  preset,
 }: {
   workspaceId: string
   workspaceName: string
   browser?: boolean
+  trigger?: ReactElement
+  preset?: ConnectionPreset
 }) {
   const [open, setOpen] = useState(false)
 
@@ -645,18 +635,24 @@ export function NewProfile({
       open={open}
       onOpenChange={setOpen}
       title="New connection"
-      description={workspaceName}
+      description={`Add a broker to ${workspaceName}.`}
       trigger={
-        <Button>
+        trigger ?? <Button>
           <Plus data-icon="inline-start" />
           Add connection
         </Button>
       }
     >
-      <ProfileForm workspaceId={workspaceId} onSaved={() => setOpen(false)} browser={browser} />
+      <ProfileForm workspaceId={workspaceId} onSaved={() => setOpen(false)} browser={browser} preset={preset} />
     </ConnectionDialog>
   )
 }
+
+const connectionPresets: ConnectionPreset[] = [
+  { name: "Custom broker", port: "2003", secure: true },
+  { name: "EMQX Cloud", port: "8883", secure: true },
+  { name: "HiveMQ Edge", host: "localhost", port: "1883", secure: false },
+]
 
 export function WorkspaceConnections({
   workspace,
@@ -674,28 +670,37 @@ export function WorkspaceConnections({
       value.toLowerCase().includes(query)
     )
   )
+  const newProfile = { workspaceId: workspace.id, workspaceName: workspace.name, browser }
 
   return (
-    <>
+    <div className="connections-content">
       <div className="workspace-profile-toolbar">
-        <h2>Connections</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <GooeyInput
-            placeholder="Search connections"
-            collapsedWidth={160}
-            value={search}
-            onValueChange={setSearch}
-            disabled={!profiles.length}
-          />
-          <NewProfile
-            workspaceId={workspace.id}
-            workspaceName={workspace.name}
-            browser={browser}
-          />
+        <div>
+          <div className="flex items-center gap-2.5">
+            <h2 className="text-xl font-semibold tracking-tight">Connections</h2>
+            <Badge variant="outline" className="font-mono text-muted-foreground">
+              {profiles.length} {profiles.length === 1 ? "broker" : "brokers"}
+            </Badge>
+          </div>
+        </div>
+        <div className="connection-toolbar-actions">
+          <div className="relative min-w-0">
+            <Search aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-3 my-auto size-4 text-muted-foreground" />
+            <Input
+              type="search"
+              aria-label="Search connections"
+              placeholder="Search connections"
+              className="h-9 pl-9"
+              value={search}
+              onChange={(event) => setSearch(event.currentTarget.value)}
+              disabled={!profiles.length}
+            />
+          </div>
+          <NewProfile {...newProfile} />
         </div>
       </div>
       {matches.length ? (
-        <div className="grid grid-cols-[repeat(auto-fill,min(100%,22rem))] gap-3">
+        <div className="grid gap-3">
           {matches.map((profile) => (
             <ProfileCard
               key={profile.id}
@@ -704,6 +709,15 @@ export function WorkspaceConnections({
               browser={browser}
             />
           ))}
+          <NewProfile
+            {...newProfile}
+            trigger={
+              <Button variant="outline" className="h-10 w-full border-dashed text-muted-foreground">
+                <Plus data-icon="inline-start" />
+                Add another broker connection
+              </Button>
+            }
+          />
         </div>
       ) : profiles.length ? (
         <EmptyState className="empty-state" role="status">
@@ -715,11 +729,40 @@ export function WorkspaceConnections({
           </EmptyHeader>
         </EmptyState>
       ) : (
-        <Empty title="No saved connections" icon={Cable}>
-          Add a broker to this workspace.
-        </Empty>
+        <EmptyState className="connection-empty">
+          <EmptyHeader className="max-w-md">
+            <EmptyMedia variant="icon" className="text-primary"><Cable aria-hidden="true" /></EmptyMedia>
+            <EmptyTitle>No saved connections yet</EmptyTitle>
+            <EmptyDescription>
+              Add an MQTT broker to <strong className="text-foreground">{workspace.name}</strong> to publish, subscribe, and monitor topics.
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent className="max-w-none">
+            <NewProfile {...newProfile} trigger={
+              <Button>
+                <Plus data-icon="inline-start" />
+                Add your first broker
+              </Button>
+            } />
+            <div className="connection-templates w-full border-t">
+              <p className="mb-3 text-xs font-medium text-muted-foreground">Broker templates</p>
+              <div className="grid gap-2 min-[620px]:grid-cols-3">
+                {connectionPresets.map((preset) => (
+                  <NewProfile key={preset.name} {...newProfile} preset={preset} trigger={
+                    <Button variant="outline" className="h-auto min-h-14 flex-col items-start gap-1 px-3 py-2 text-left">
+                      {preset.name}
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {preset.secure ? "TLS" : "MQTT"} {preset.port}
+                      </span>
+                    </Button>
+                  } />
+                ))}
+              </div>
+            </div>
+          </EmptyContent>
+        </EmptyState>
       )}
-    </>
+    </div>
   )
 }
 
@@ -734,6 +777,10 @@ export function WorkspaceControls({
 }) {
   const router = useRouter()
   const [creating, setCreating] = useState(false)
+  const firstWorkspace = records.length === 0
+  const [name, setName] = useState("")
+  const nameInput = useRef<HTMLInputElement>(null)
+  const previewName = name.trim() || "My workspace"
   const [error, change, pending] = useActionState(
     async (_: string, fields: FormData) => {
       try {
@@ -774,24 +821,141 @@ export function WorkspaceControls({
   const form = (
     <form className="form-stack w-full text-left" action={change}>
       <Field>
-        <FieldLabel htmlFor="workspace-name">Workspace name</FieldLabel>
-        <Input id="workspace-name" name="name" required maxLength={256} />
+        <div className="flex min-w-0 items-center gap-3">
+          <FieldLabel htmlFor="workspace-name" className="shrink-0">Workspace name</FieldLabel>
+          {!firstWorkspace && (
+            <span className="ml-auto truncate font-mono text-[11px] text-muted-foreground" title={previewName}>
+              {previewName}
+            </span>
+          )}
+        </div>
+        <div className="relative">
+          <Folder
+            className="pointer-events-none absolute inset-y-0 left-3 my-auto size-4 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <Input
+            id="workspace-name"
+            name="name"
+            required
+            maxLength={256}
+            ref={nameInput}
+            value={name}
+            onChange={(event) => setName(event.currentTarget.value)}
+            placeholder="e.g. Production Telemetry"
+            className={firstWorkspace ? "h-11 rounded-lg bg-background pl-9" : "h-9 rounded-lg bg-background pl-9"}
+          />
+        </div>
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground">{firstWorkspace ? "Suggestions" : "Quick presets"}</span>
+          {["Phizzle", "Staging Brokers", "Production IoT"].map((suggestion) => (
+            <Button
+              key={suggestion}
+              type="button"
+              disabled={pending}
+              variant="outline"
+              className="rounded-md"
+              onClick={() => {
+                setName(suggestion)
+                nameInput.current?.focus()
+              }}
+            >
+              {suggestion}
+            </Button>
+          ))}
+        </div>
       </Field>
-      {existing.length > 0 && (
-        <Label className="checkbox-field">
-          <Checkbox name="includeProfiles" />
+      {existing.length > 0 ? (
+        <Label className={firstWorkspace ? "checkbox-field" : "checkbox-field workspace-dialog-note"}>
+          <Checkbox name="includeProfiles" disabled={pending} />
           Include existing unassigned connections
         </Label>
+      ) : !firstWorkspace && (
+        <p className="workspace-dialog-note flex items-center gap-2 text-xs text-muted-foreground">
+          <Cable className="size-4 shrink-0 text-primary" aria-hidden="true" />
+          You can add broker connections after creating the workspace.
+        </p>
       )}
       {error && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      <SubmitButton disabled={pending}>Create workspace</SubmitButton>
+      {firstWorkspace ? (
+        <>
+          <SubmitButton disabled={pending} className="workspace-onboarding-submit">
+            Create workspace
+            <ArrowRight data-icon="inline-end" aria-hidden="true" />
+          </SubmitButton>
+          <p className="text-center text-xs text-muted-foreground">
+            Press <kbd className="rounded-sm border bg-background px-1 py-0.5 font-mono">Enter</kbd> to create and continue to Connections.
+          </p>
+        </>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+          <span className="text-xs text-muted-foreground">
+            Press <kbd className="rounded-sm border bg-background px-1 py-0.5 font-mono">Enter</kbd> to create
+          </span>
+          <div className="ml-auto flex flex-wrap justify-end gap-2">
+            <DialogClose render={<Button variant="outline" disabled={pending} />}>Cancel</DialogClose>
+            <SubmitButton disabled={pending}>
+              Create workspace
+              <ArrowRight data-icon="inline-end" aria-hidden="true" />
+            </SubmitButton>
+          </div>
+        </div>
+      )}
     </form>
   )
-  if (records.length === 0) return form
+  if (firstWorkspace) {
+    return (
+      <div className="workspace-onboarding-card">
+        <div className="workspace-onboarding-form">
+          <p className="workspace-setup-step">Step 1 of 2 · Workspace setup</p>
+          <h2 className="mt-4 text-3xl leading-tight font-semibold tracking-tight">
+            Create your first workspace
+          </h2>
+          <p className="mt-2 mb-7 leading-relaxed text-muted-foreground">
+            Group your MQTT broker connections by project or environment.
+          </p>
+          {form}
+        </div>
+        <aside className="workspace-onboarding-preview" aria-label="Workspace preview">
+          <h3 className="mb-4 text-xs font-medium tracking-wider text-muted-foreground uppercase">
+            Workspace preview
+          </h3>
+          <div className="workspace-preview-card">
+            <div className="flex min-w-0 items-center gap-3 border-b pb-3">
+              <span className="workspace-preview-avatar" aria-hidden="true">
+                {Array.from(previewName)[0]?.toLocaleUpperCase()}
+              </span>
+              <p className="min-w-0 truncate text-base font-semibold" title={previewName}>
+                {previewName}
+              </p>
+            </div>
+            <p className="mt-4 mb-2 text-xs font-medium text-muted-foreground">
+              Example broker connections
+            </p>
+            <ul className="space-y-2">
+              {[
+                ["mqtts://telemetry.example", "MQTT 5 · TLS"],
+                ["wss://staging.example/mqtt", "MQTT 5 · Secure WebSocket"],
+                ["mqtt://localhost:1883", "MQTT 3.1.1"],
+              ].map(([endpoint, protocol]) => (
+                <li key={endpoint} className="workspace-preview-broker">
+                  <Cable className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="font-mono text-xs break-all">{endpoint}</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">{protocol}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </aside>
+      </div>
+    )
+  }
 
   return (
     <div className="workspace-connection-controls">
@@ -809,14 +973,20 @@ export function WorkspaceControls({
       )}
       <GlassDialog
         open={creating}
-        onOpenChange={setCreating}
+        onOpenChange={(open) => {
+          if (open) setName("")
+          setCreating(open)
+        }}
         title="New workspace"
         description="Group your saved broker connections."
-        trigger={<Button disabled={pending}>New workspace</Button>}
+        className="workspace-dialog connection-theme"
+        initialFocus={nameInput}
+        icon={<span className="workspace-dialog-icon"><FolderPlus aria-hidden="true" /></span>}
+        trigger={<Button variant="outline" className="app-header-action" disabled={pending}>New workspace</Button>}
       >
         {form}
       </GlassDialog>
-      {error && <p role="status">{error}</p>}
+      {error && !creating && <p role="status">{error}</p>}
     </div>
   )
 }
@@ -868,160 +1038,58 @@ export function ProfileCard({
   const host = profile.host.includes(":") ? `[${profile.host}]` : profile.host
   const endpoint = `${host}:${profile.port}`
   const workbench = `/workbench/${profile.id}`
-  const link = (
-    <Link
-      ref={statusLink}
-      href={state === "connected" ? workbench : "/connections"}
-      aria-label={`${status} · Open ${profile.name}`}
-      aria-disabled={opening || undefined}
-      aria-busy={opening || undefined}
-      onNavigate={async (event) => {
-        if (opening || deleting || disconnecting) {
-          event.preventDefault()
-          return
-        }
-        if (state === "connected") return
-        event.preventDefault()
-        if (!disconnected) return
-
-        if (
-          (profile.username && !profile.hasSavedPassword) ||
-          (!secure && !profile.allowPlaintext)
-        ) {
-          editTrigger.current = statusLink.current
-          setEditor("profile")
-          return
-        }
-
-        setOpening(true)
-        try {
-          await api(`/profiles/${profile.id}/connect`, {
-            method: "POST",
-            body: "{}",
-          })
-          actionSuccess("MQTT connected", profile.name)
-          router.push(workbench)
-          router.refresh()
-        } catch (error) {
-          actionFailure("MQTT connection failed", error)
-        } finally {
-          setOpening(false)
-        }
-      }}
-    />
-  )
   const locked = !disconnected || opening || deleting
+
+  function openConnection(trigger: HTMLElement) {
+    if (!disconnected || opening || deleting || disconnecting) return
+    if (
+      (profile.username && !profile.hasSavedPassword) ||
+      (!secure && !profile.allowPlaintext)
+    ) {
+      editTrigger.current = trigger
+      setEditor("profile")
+      return
+    }
+
+    setOpening(true)
+    const { href, result } = openProfileConnection(profile.id)
+    router.push(href)
+    void result.then(() => setOpening(false))
+  }
+
   return (
-    <Card
-      size="sm"
-      className="relative min-w-0 gap-2 transition-shadow focus-within:ring-ring hover:ring-border data-[size=sm]:[--card-spacing:--spacing(3)]"
-    >
-      <CardHeader className="flex flex-row items-center justify-between gap-3">
-        <div className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-md border border-border bg-secondary text-secondary-foreground">
-            <Server size={18} aria-hidden="true" />
-          </span>
-          <div className="grid min-w-0 justify-items-start gap-1.5">
-            <CardTitle className="w-full min-w-0">
-              <h3 className="text-sm leading-tight">
-                <TruncatedText
-                  className="relative z-10"
-                  render={browser ? undefined : link}
-                  text={profile.name}
-                  maxCharacters={32}
-                />
-              </h3>
-            </CardTitle>
-            <Badge
-              variant="outline"
-              render={browser ? undefined : cloneElement(link, { ref: null, tabIndex: -1 })}
-              data-state={state}
-              className={`connection-status h-4 gap-0.5 px-1.5 py-0 text-[10px] leading-none ${browser ? "" : "after:absolute after:inset-0 after:cursor-pointer after:content-['']"}`}
-            >
-              {opening ? (
-                <Spinner aria-hidden="true" />
-              ) : (
-                <span
-                  key={state}
-                  aria-hidden="true"
-                  className="size-1 rounded-full bg-current motion-safe:animate-pulse motion-safe:[animation-iteration-count:2]"
-                />
-              )}
-              {browser ? "Saved" : status}
-            </Badge>
-          </div>
-        </div>
-        <div className="relative z-10 flex shrink-0 items-center">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className={cardIconClass}
-            disabled={locked}
-            aria-label={`Edit ${profile.name}`}
-            aria-haspopup="dialog"
-            title={
-              disconnected ? "Edit profile" : "Disconnect before editing"
-            }
-            onClick={(event) => {
-              editTrigger.current = event.currentTarget
-              setEditor("profile")
-            }}
-          >
-            <Pencil aria-hidden="true" />
-          </Button>
-          <ConnectionDialog
-            title={`Delete ${profile.name}?`}
-            description="This removes the connection from workspaces and retires its saved password."
-            open={deleteOpen}
-            onOpenChange={(open) => {
-              if (!deleting) setDeleteOpen(open)
-            }}
-            trigger={
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className={cardIconClass}
-                disabled={locked}
-                aria-label={`Delete ${profile.name}`}
-                title={
-                  disconnected
-                    ? "Delete profile"
-                    : "Disconnect before deleting"
-                }
-              >
-                <Trash2 aria-hidden="true" />
-              </Button>
-            }
-          >
-            <form action={remove} className="connection-dialog-form">
-              {deleteError && (
-                <div className="connection-dialog-body">
-                  <p role="alert">{deleteError}</p>
-                </div>
-              )}
-              <DialogFooter className="connection-dialog-footer">
-                <DialogClose
-                  render={
-                    <Button variant="outline" size="xs" disabled={deleting} />
-                  }
-                >
-                  Cancel
-                </DialogClose>
-                <SubmitButton
-                  variant="destructive"
-                  size="xs"
-                  disabled={deleting}
-                >
-                  Delete
-                </SubmitButton>
-              </DialogFooter>
-            </form>
-          </ConnectionDialog>
+    <Card size="sm" className="connection-card" data-state={browser ? undefined : state}>
+      <CardHeader className="connection-card-identity">
+        <span className="connection-card-icon"><Server aria-hidden="true" /></span>
+        <div className="grid min-w-0 justify-items-start gap-1">
+          <CardTitle className="w-full min-w-0">
+            <h3 className="text-sm leading-tight">
+              <TruncatedText
+                render={browser ? undefined : (
+                  <Link
+                    ref={statusLink}
+                    href={state === "connected" ? workbench : "/connections"}
+                    onNavigate={(event) => {
+                      if (state === "connected") return
+                      event.preventDefault()
+                      if (statusLink.current) void openConnection(statusLink.current)
+                    }}
+                  />
+                )}
+                text={profile.name}
+                maxCharacters={32}
+              />
+            </h3>
+          </CardTitle>
+          <Badge variant="outline" data-state={state} className="connection-card-status">
+            <span aria-hidden="true" />
+            {browser ? "Saved" : status}
+          </Badge>
         </div>
       </CardHeader>
-      <CardContent className="grid gap-2">
-        <dl className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 rounded-[12px] border border-foreground/10 bg-muted/60 p-2.5 text-xs">
-          <div className="grid min-w-0 gap-1.5">
+      <CardContent className="connection-card-details">
+        <dl className="connection-card-endpoint">
+          <div className="grid min-w-0 gap-0.5">
             <dt className="text-[11px] font-medium text-muted-foreground">Host</dt>
             <dd className="flex min-w-0 items-center gap-1">
               <TruncatedText className="mono relative z-10" text={endpoint} />
@@ -1045,16 +1113,18 @@ export function ProfileCard({
               </Button>
             </dd>
           </div>
-          <div className="grid gap-1.5 border-l border-foreground/10 pl-3">
+          <div className="grid gap-0.5">
             <dt className="text-[11px] font-medium text-muted-foreground">Protocol</dt>
-            <dd>
+            <dd className="flex flex-wrap items-center gap-1">
               <Badge variant="outline" className="mono bg-card">
                 MQTT {profile.protocol}
               </Badge>
+              {brokerTransports[profile.transport].websocket && <Badge variant="outline">WS</Badge>}
             </dd>
           </div>
         </dl>
         <ConnectionSecurity
+          compact
           secure={secure}
           disabled={locked}
           encryptionRef={encryptionSwitch}
@@ -1063,49 +1133,119 @@ export function ProfileCard({
             setEditor("encryption")
           }}
         />
-        <ConnectionDialog
-          open={editor !== null}
-          onOpenChange={(open) => {
-            if (!open) setEditor(null)
-          }}
-          finalFocus={() => editTrigger.current}
+      </CardContent>
+      <CardFooter className="connection-card-actions">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          disabled={locked}
+          aria-label={`Edit ${profile.name}`}
+          aria-haspopup="dialog"
           title={
-            editor === "encryption" ? "Change TLS encryption" : "Edit profile"
+            disconnected ? "Edit profile" : "Disconnect before editing"
           }
-          description={
-            editor !== "encryption"
-              ? profile.name
-              : profile.hasSavedPassword
-                ? "Review the port and re-enter the password for the new transport."
-                : "Review the port and credentials before saving the new transport."
+          onClick={(event) => {
+            editTrigger.current = event.currentTarget
+            setEditor("profile")
+          }}
+        >
+          <Pencil aria-hidden="true" />
+        </Button>
+        <ConnectionDialog
+          title={`Delete ${profile.name}?`}
+          description="This removes the connection from workspaces and retires its saved password."
+          open={deleteOpen}
+          onOpenChange={(open) => {
+            if (!deleting) setDeleteOpen(open)
+          }}
+          trigger={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              disabled={locked}
+              aria-label={`Delete ${profile.name}`}
+              title={
+                disconnected
+                  ? "Delete profile"
+                  : "Disconnect before deleting"
+              }
+            >
+              <Trash2 aria-hidden="true" />
+            </Button>
           }
         >
-          {editor && (
-            <ProfileForm
-              profile={profile}
-              workspaceId={workspaceId}
-              initialSecure={editor === "encryption" ? !secure : undefined}
-              browser={browser}
-              onSaved={() => setEditor(null)}
-            />
-          )}
+          <form action={remove} className="connection-dialog-form">
+            {deleteError && (
+              <div className="connection-dialog-body">
+                <p role="alert">{deleteError}</p>
+              </div>
+            )}
+            <DialogFooter className="connection-dialog-footer">
+              <DialogClose
+                render={
+                  <Button variant="outline" size="xs" disabled={deleting} />
+                }
+              >
+                Cancel
+              </DialogClose>
+              <SubmitButton
+                variant="destructive"
+                size="xs"
+                disabled={deleting}
+              >
+                Delete
+              </SubmitButton>
+            </DialogFooter>
+          </form>
         </ConnectionDialog>
-      </CardContent>
-      {!disconnected && (
-        <CardFooter className="mt-auto justify-end">
+        {!browser && disconnected && (
+          <Button
+            disabled={locked}
+            aria-busy={opening || undefined}
+            onPointerEnter={() => router.prefetch(`${workbench}?connecting=1`)}
+            onFocus={() => router.prefetch(`${workbench}?connecting=1`)}
+            onClick={(event) => void openConnection(event.currentTarget)}
+          >
+            {opening ? <Spinner data-icon="inline-start" /> : <PlugZap data-icon="inline-start" aria-hidden="true" />}
+            {opening ? "Connecting…" : "Connect"}
+          </Button>
+        )}
+        {!browser && !disconnected && (
           <form action={disconnect} className="grid gap-1">
-            <SubmitButton
-              className="relative z-10 justify-self-end"
-              variant="outline"
-              size="xs"
-              disabled={disconnecting}
-            >
+            <SubmitButton variant="outline" disabled={disconnecting}>
               {state === "connected" ? "Disconnect" : "Cancel connection"}
             </SubmitButton>
             {error && <p role="alert" className="text-xs">{error}</p>}
           </form>
-        </CardFooter>
-      )}
+        )}
+      </CardFooter>
+      <ConnectionDialog
+        open={editor !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditor(null)
+        }}
+        finalFocus={() => editTrigger.current}
+        title={
+          editor === "encryption" ? "Change TLS encryption" : "Edit profile"
+        }
+        description={
+          editor !== "encryption"
+            ? profile.name
+            : profile.hasSavedPassword
+              ? "Review the port and re-enter the password for the new transport."
+              : "Review the port and credentials before saving the new transport."
+        }
+      >
+        {editor && (
+          <ProfileForm
+            profile={profile}
+            workspaceId={workspaceId}
+            initialSecure={editor === "encryption" ? !secure : undefined}
+            browser={browser}
+            onSaved={() => setEditor(null)}
+          />
+        )}
+      </ConnectionDialog>
     </Card>
   )
 }

@@ -16,7 +16,7 @@ const schemaMigrations = sqliteTable("schema_migrations", {
 })
 
 export function databasePath() {
-  return resolve(process.env.UNIMQ_DB_PATH?.trim() || ".data/unimq.sqlite")
+  return resolve(/* turbopackIgnore: true */ process.env.UNIMQ_DB_PATH?.trim() || ".data/unimq.sqlite")
 }
 
 export function openDatabase(path: string, readonly: boolean) {

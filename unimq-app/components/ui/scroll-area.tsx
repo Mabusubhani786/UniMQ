@@ -24,7 +24,7 @@ function ScrollArea({
         {...viewportProps}
         data-slot="scroll-area-viewport"
         className={cn(
-          "max-h-[inherit] min-h-0 w-full flex-1 rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+          "max-h-[inherit] min-h-0 w-full flex-1 rounded-[inherit] outline-none focus-visible:bg-[var(--input-focus-fill)]",
           viewportProps?.className
         )}
       >

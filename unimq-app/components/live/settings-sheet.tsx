@@ -28,7 +28,7 @@ export function SettingsSheet({
     >
       <SheetContent
         data-settings-sheet=""
-        className="data-[side=right]:w-full data-[side=right]:sm:max-w-lg"
+        className="connection-theme data-[side=right]:w-full data-[side=right]:sm:max-w-lg data-[side=right]:xl:max-w-xl"
       >
         <SheetHeader className="border-b px-4 py-3 pr-14">
           <SheetTitle>Settings</SheetTitle>

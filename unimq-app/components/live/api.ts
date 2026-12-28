@@ -36,3 +36,21 @@ export function actionFailure(title: string, error: unknown) {
   toast.error(`${title}. ${description}`)
   return description
 }
+
+let pendingConnection: { profileId: string; result: Promise<string | null> } | undefined
+
+export function openProfileConnection(profileId: string, credentials = {}) {
+  const result = api(`/profiles/${profileId}/connect`, {
+    method: "POST",
+    body: JSON.stringify(credentials),
+  }).then(() => null, errorText)
+  pendingConnection = { profileId, result }
+  return { href: `/workbench/${profileId}?connecting=1`, result }
+}
+
+export function takeProfileConnection(profileId: string) {
+  if (pendingConnection?.profileId !== profileId) return
+  const { result } = pendingConnection
+  pendingConnection = undefined
+  return result
+}

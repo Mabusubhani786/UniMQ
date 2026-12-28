@@ -255,6 +255,7 @@ export function RecentTopicMessages({
       }}
     >
       <Card
+        id="live-messages-pane"
         className="live-workbench-pane min-w-0"
         size="sm"
         role="region"
@@ -265,9 +266,16 @@ export function RecentTopicMessages({
             <CardTitle id="live-messages-title" role="heading" aria-level={2}>
               History
             </CardTitle>
+            {topic && (
+              <Badge variant="outline" className="h-4 min-w-5 justify-center rounded-full px-1 text-[10px] leading-none tabular-nums">
+                {topic.recent.length}
+                <span className="sr-only"> messages in history</span>
+              </Badge>
+            )}
             <PanelInfo title="Message history">
-              Shows up to 50 messages for the selected topic on this connection,
-              newest first. Rows show receipt time, QoS, and a payload preview.
+              Keeps up to 50 messages for the selected topic, newest first.
+              When history is full, each new message replaces the oldest.
+              Rows show receipt time, QoS, and a payload preview.
               Open a row to see the captured payload, message size, and retained
               status.
             </PanelInfo>

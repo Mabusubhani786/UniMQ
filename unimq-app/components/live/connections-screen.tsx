@@ -29,6 +29,7 @@ export function ConnectionsScreen({
   availableToAdd: Workspace[]
   browser?: boolean
 }) {
+  const firstWorkspace = records.length === 0
   const workspaceControls = (
     <WorkspaceControls
       active={active?.id}
@@ -37,28 +38,25 @@ export function ConnectionsScreen({
     />
   )
   return (
-    <section className="page-content connections-page">
+    <section
+      className={firstWorkspace ? "workspace-onboarding connection-theme" : "page-content connections-page connection-theme"}
+    >
       <ScreenHeader
-        title={active?.name ?? "Workspaces"}
-        subtitle={active ? "Saved broker connections" : undefined}
+        title={active?.name ?? (firstWorkspace ? "New workspace" : "Workspaces")}
+        subtitle={active ? "Saved broker connections" : firstWorkspace ? "Set up your first workspace" : undefined}
+        avatar={active ? Array.from(active.name)[0]?.toLocaleUpperCase() ?? "W" : firstWorkspace ? "+" : "W"}
       >
         {active && workspaceControls}
       </ScreenHeader>
-      {!active ? (
+      {firstWorkspace ? workspaceControls : !active ? (
         <EmptyState className="empty-state">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <FolderOpen aria-hidden="true" />
             </EmptyMedia>
-            <EmptyTitle>
-              {records.length === 0
-                ? "Create your first workspace"
-                : "Open a workspace"}
-            </EmptyTitle>
+            <EmptyTitle>Open a workspace</EmptyTitle>
             <EmptyDescription>
-              {records.length === 0
-                ? "Name your workspace to start saving broker connections."
-                : "Select a saved workspace to see its broker connections."}
+              Select a saved workspace to see its broker connections.
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>{workspaceControls}</EmptyContent>

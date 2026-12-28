@@ -4,7 +4,7 @@
   "type": "module",
   "private": true,
   "engines": {
-    "node": ">=24"
+    "node": "^22.18.0 || >=24"
   },
   "browserslist": [
     "chrome 111",
@@ -16,7 +16,7 @@
     "dev": "next dev --hostname 127.0.0.1",
     "build": "next build",
     "start": "next start --hostname 127.0.0.1",
-    "tauri": "tauri",
+    "tauri": "node scripts/tauri.mjs",
     "lint": "eslint",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "typecheck": "tsc --noEmit",

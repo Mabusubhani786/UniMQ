@@ -4,7 +4,7 @@ The Next.js App Router serves the workbench and mounts the Hono API under `/api`
 
 ## Run locally
 
-Use Node.js 24 or newer. From this directory, run:
+Use Node.js 22.18 or newer in the 22.x series, or Node.js 24 or newer. From this directory, run:
 
 ```bash
 npm ci
@@ -12,6 +12,25 @@ npm run dev
 ```
 
 The local Next.js server creates or upgrades SQLite at startup before serving pages and API requests. To run a production web build locally, use `npm run build` followed by `npm run start`. The SQLite file lives on the computer running Next.js.
+
+## Desktop installers
+
+Build from this directory on the target OS using Node.js and Rust for the same CPU architecture. For macOS installers, use Node.js 22.18 or newer in the 22.x series so the included runtime supports Monterey. Build on an Intel Mac for the x64 installer and on an Apple Silicon Mac for the arm64 installer.
+
+```sh
+npm ci
+npm run tauri -- build --ci
+```
+
+Tauri puts installers in `src-tauri/target/release/bundle/`. The installer bundles the standalone Next.js server, the build machine's Node.js runtime, and the native SQLite binding. UniMQ starts the server on loopback and creates `unimq.sqlite` in the user's local app data directory. The same directory contains `desktop-server.log` for startup diagnostics. If the Node.js distribution keeps its license outside its usual installation directory, set `UNIMQ_NODE_LICENSE` to that file before building.
+
+| Build machine or VM | Command | Files to share |
+| --- | --- | --- |
+| macOS (Intel or Apple Silicon) | `npm run tauri -- build --bundles dmg --ci` | `.dmg` |
+| Windows | `npm run tauri -- build --bundles "nsis,msi" --ci` | `.exe`, `.msi` |
+| Linux | `npm run tauri -- build --bundles appimage,deb --ci` | `.AppImage`, `.deb` |
+
+macOS and Windows signing require the distributor's credentials and are separate from these test builds.
 
 Open **Connections**, create a workspace, then choose **New connection**. Select **MQTT** or **WS** and enter the broker host, port and credentials. Choose **Save & Connect** or save the settings and connect later. [Open Connections](http://127.0.0.1:3000/connections)
 

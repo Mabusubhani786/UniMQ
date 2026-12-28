@@ -24,7 +24,7 @@ export function initializeDatabase(
     import.meta.url
   )
 ) {
-  const migration = readFileSync(migrationSource, "utf8")
+  const migration = readFileSync(/* turbopackIgnore: true */ migrationSource, "utf8")
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
   closeSync(openSync(path, "a", 0o600))
 
