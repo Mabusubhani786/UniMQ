@@ -1,6 +1,22 @@
 # UniMQ
 
-UniMQ is a local-first MQTT workbench for developers, IoT engineers, and operators who need to inspect broker traffic, and validate publishes. The product targets Windows, macOS, and Linux. The runnable project today is a local Next.js web workbench with a Hono API, MQTT.js, and SQLite.
+UniMQ is a local-first MQTT workbench for developers, IoT engineers, and operators. Save broker profiles in workspaces, inspect live traffic, and publish messages from a local browser or the UniMQ desktop app. Both use the same Next.js interface, Hono API, MQTT.js runtime, and SQLite database layer.
+
+## Get started
+
+Use Node.js 22.18 or newer in the 22.x series, or Node.js 24 or newer. Run these commands from the repository root.
+
+```bash
+cd unimq-app
+npm ci
+npm run dev
+```
+
+Open [UniMQ on localhost](http://127.0.0.1:3000). The server initializes the local SQLite database at startup. For desktop development, stop the web dev server first and run `npm run tauri -- dev` from `unimq-app/`. Tauri starts its own Next.js server on port 3000.
+
+## Desktop downloads
+
+Open **Actions → Desktop installers**, select a completed run, and download the build for your platform from **Artifacts** on the run’s **Summary** page. The workflow builds separate macOS Intel and Apple Silicon DMGs, Windows x64 installers, and Linux x64 packages. The macOS builds target macOS 12 (Monterey) and later. [Installer artifacts and build commands](unimq-app/README.md#desktop-installers)
 
 ## Product requirements
 
@@ -18,17 +34,17 @@ P0 covers critical correctness and security. P1 completes the core desktop relea
 
 | ID | Priority | Requirement | Current implementation |
 | --- | --- | --- | --- |
-| F01 | P0 | Manage broker profiles and independent connection lifecycles for MQTT 3.1.1 and 5.0 over TCP, TLS, WS, and WSS. | Save & Connect uses the committed profile revision. The local app supports versioned profile import, independent connection controls, opt-in reconnect, and session resume. |
+| F01 | P0 | Manage broker profiles and independent connection lifecycles for MQTT 3.1.1 and 5.0 over TCP, TLS, WS, and WSS. | Choose MQTT or WS and enable TLS for the secure variant. The app supports versioned profile import, independent connection controls, opt-in reconnect, and session resume. |
 | F02 | P0 | Authenticate securely with verified TLS, custom CA file import, mutual TLS, and secure credential storage. | Verified TLS and PEM or DER CA import. Saved passwords use the OS credential store in the local workbench. Client certificate inputs are session-only. Full native mTLS qualification remains open. |
 | F03 | P0 | Add and remove wildcard subscriptions with QoS and broker-confirmed status. | Live wildcard filters with QoS and broker outcomes. Desired filters restore after connection, with broker-confirmed subscription state preserved for recognized resumed sessions. |
 | F04 | P0 | Explore a live, searchable topic hierarchy scoped to each broker profile. | Workbench groups slash-separated topics, highlights incoming activity and shows the latest payload for each observed topic. |
 | F05 | P0 | Inspect structured payloads safely and provide a raw fallback. | Workbench shows the latest payload preview, with JSON formatting and profile-scoped JSON schema validation. |
 | F06 | P0 | Copy payloads, selected values or branches, and topic information in the appropriate format. | Workbench copies topic paths and latest payload previews. The API offers JSON Pointer and bounded JSONPath extraction from available live payloads. |
 | F07 | P0 | Publish to an explicit broker and topic, with templates, validation, and protocol-accurate outcomes. | Explicit publishing, templates with MQTT 5 properties, retained-clear confirmation in the composer, and idempotent request IDs with tracked outcomes. |
-| F11 | P1 | Persist profiles, workspaces, settings, and preferences. Restore state safely on restart. | Saved workspace membership and selection, theme, and profiles. Explicit connection after restart. |
-| F13 | P1 | Provide accessible keyboard workflows and native distribution for Windows, macOS, and Linux. | Responsive pages, keyboard navigation, themes, and configurable shortcuts. Native packaging remains open. |
+| F11 | P1 | Persist profiles, workspaces, settings, and preferences. Restore state safely on restart. | Workspace membership, profiles, appearance, and shortcuts are saved locally. Reopen a broker with **Connect** after restarting the app. |
+| F13 | P1 | Provide accessible keyboard workflows and native distribution for Windows, macOS, and Linux. | Responsive pages, compact controls, keyboard navigation, themes, configurable shortcuts, and Tauri test installers. Formal platform qualification remains open. |
 
-The tech stack also proposes a browser companion with direct WSS connections, and an in-memory live topic tree. Its release timing, supported browsers, and approved broker origins remain open. [Deployment and capability matrix](PRD_UniMQ/TECH_STACK.md#1-deployment-model)
+On Vercel, the browser companion saves workspaces, profile settings, and preferences in the browser. Live MQTT connections run in the local workbench. [Web hosting and storage](unimq-app/README.md#web-hosting)
 
 ### Removed automation features
 
@@ -65,19 +81,9 @@ E2E-S01–S08 cover TLS and credential handling, concurrent profile isolation, s
 
 The PRD tracks open decisions on TLS and certificate support, credential and data recovery, MQTT sessions and publishing, capacity, parsing, workspaces, distribution, and later modules. [Decision register](PRD_UniMQ/UniMQ_PRD_v1.0.md#122-decisions-requiring-confirmation)
 
-## Run the local workbench
+## Development and verification
 
-Use Node.js 24 or newer. From the repository root, run these commands.
-
-```bash
-cd unimq-app
-npm ci
-npm run dev
-```
-
-The web server initializes or verifies its local SQLite database at startup. Open the workbench at `http://127.0.0.1:3000`. The default development database is `unimq-app/.data/unimq.sqlite`. [Application setup and SQLite configuration](unimq-app/README.md#local-sqlite-and-api)
-
-From `unimq-app/`, run `npm run db:test`, `npm run api:test`, `npm run api:e2e`, `npm run typecheck`, and `npm run lint`. The broker suite exercises the workbench against a disposable loopback broker and independent MQTT clients. [Application verification](unimq-app/README.md#verification)
+From `unimq-app/`, run `npm run db:test`, `npm run api:test`, `npm run api:e2e`, `npm run typecheck`, and `npm run lint`. The broker suite exercises the workbench against a disposable loopback broker and independent MQTT clients. [Application setup, storage, and test configuration](unimq-app/README.md)
 
 ## Project documents
 

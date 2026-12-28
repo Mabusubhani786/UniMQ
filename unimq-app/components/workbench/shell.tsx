@@ -9,7 +9,6 @@ import {
   Search,
   Settings2,
   Sun,
-  Terminal,
 } from "lucide-react"
 import Link from "next/link"
 import { useTheme } from "next-themes"
@@ -42,11 +41,6 @@ const navigation = {
     path: "/connections",
     icon: Cable,
   },
-  workbench: {
-    title: "Workbench",
-    path: "/workbench",
-    icon: Terminal,
-  },
   settings: {
     title: "Settings",
     path: "/settings",
@@ -71,15 +65,11 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const context = chrome?.path === pathname ? chrome : undefined
   const profile = context?.profile
   const scopedProfileId = profile?.id
-  const workbenchProfileId = profileId ?? scopedProfileId
-  const workbenchPath = workbenchProfileId
-    ? `/workbench/${workbenchProfileId}`
-    : navigation.workbench.path
   const connected = profile?.connection.state === "connected"
   const [workspaceError, setWorkspaceError] = useState("")
   const [workspaceOpen, setWorkspaceOpen] = useState(false)
   const [opening, setOpening] = useState(false)
-  const view = pathname.startsWith("/workbench/")
+  const view = pathname === "/workbench" || profileId
     ? "workbench"
     : views.find(
         (key) =>
@@ -203,7 +193,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       if (command === "workbench") {
         const target = profileId ?? scopedProfileId
         event.preventDefault()
-        router.push(target ? `/workbench/${target}` : navigation.workbench.path)
+        router.push(target ? `/workbench/${target}` : "/workbench")
         return
       }
       event.preventDefault()
@@ -255,7 +245,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               className="w-52"
             >
               <DropdownMenuGroup>
-                {(["connections", "settings"] as const).map((key) => {
+                {views.map((key) => {
                   const { title, path, icon: Icon } = navigation[key]
                   return (
                     <DropdownMenuItem
@@ -339,18 +329,16 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         open={commandOpen}
         onOpenChange={setCommandOpen}
         title="Command palette"
-        description="Navigate the workbench."
+        description="Quickly open Connections or Settings."
       >
-        <nav className="menu-links" aria-label="Workbench commands">
+        <nav className="menu-links" aria-label="Page shortcuts">
           {views.map((key) => {
             const { title, path, icon: Icon } = navigation[key]
             return (
               <Dialog.Close
                 key={key}
                 nativeButton={false}
-                render={
-                  <Link href={key === "workbench" ? workbenchPath : path} />
-                }
+                render={<Link href={path} />}
               >
                 <Icon aria-hidden="true" />
                 {title}

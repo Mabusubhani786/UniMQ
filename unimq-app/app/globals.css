@@ -2139,6 +2139,7 @@ kbd {
 }
 
 .connection-dialog[data-slot="dialog-content"] {
+  animation: none;
   width: min(100%, 512px);
   max-width: calc(100% - 32px);
   max-height: min(640px, calc(100dvh - 16px));
@@ -2150,6 +2151,13 @@ kbd {
   border-radius: 16px;
   background: var(--card);
   color: var(--foreground);
+}
+
+[data-slot="dialog-portal"]:has(.connection-dialog) > [data-slot="dialog-overlay"] {
+  animation: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-color: rgb(0 0 0 / 0.55);
 }
 
 .connection-dialog-heading {
