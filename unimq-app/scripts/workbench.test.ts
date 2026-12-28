@@ -37,15 +37,15 @@ test("topic preferences persist independently of appearance settings", async (t)
 
   assert.deepEqual(await read(), {
     theme: "system",
-    autoExpand: 2,
+    autoExpand: 0,
     topicOrder: "default",
   })
   assert.equal((await update({ theme: "dark" })).status, 200)
-  const saved = await update({ autoExpand: 0, topicOrder: "messages" })
+  const saved = await update({ autoExpand: 2, topicOrder: "messages" })
   assert.equal(saved.status, 200)
   assert.deepEqual(await saved.json(), {
     theme: "dark",
-    autoExpand: 0,
+    autoExpand: 2,
     topicOrder: "messages",
   })
   assert.equal((await update({ autoExpand: "all" })).status, 200)

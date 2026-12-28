@@ -12,7 +12,7 @@ export type TopicPreferences = {
 }
 
 export const defaultTopicPreferences: TopicPreferences = {
-  autoExpand: 2,
+  autoExpand: 0,
   topicOrder: "default",
 }
 

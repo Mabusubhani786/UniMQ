@@ -255,6 +255,7 @@ export function Composer({
                     >
                       <ComboboxInput
                         id="publish-encoding"
+                        placeholder="Select payload encoding"
                         className="w-full min-w-0"
                       />
                       <ComboboxContent>
@@ -290,7 +291,7 @@ export function Composer({
                         id="publish-qos"
                         className="w-full"
                         inputMode="numeric"
-                        placeholder="0"
+                        placeholder="0–2"
                         aria-invalid={!validQos}
                         aria-describedby={
                           !validQos ? "publish-qos-error" : undefined

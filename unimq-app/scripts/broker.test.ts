@@ -111,6 +111,7 @@ test(
         for (const name of ["A", "B"]) {
           const result = await json("/profiles/save-connect", 201, "POST", {
             profile: { ...profile, name },
+            rememberPassword: false,
             credentials: caBundle
               ? { cert, key }
               : {
@@ -122,6 +123,7 @@ test(
           profiles.push(`/profiles/${result.profile.id}`)
           assert.equal(result.error, null)
           assert.equal(result.profile.revision, 1)
+          assert.equal(result.profile.hasSavedPassword, false)
           assert.equal(result.connection.state, "connected")
         }
         if (caBundle) {
@@ -325,7 +327,6 @@ test(
               id: rejected.profile.id,
               revision: rejected.profile.revision,
             },
-            rememberPassword: true,
             credentials: { allowPlaintext: true, password: "fixture-password" },
           })
           assert.equal(connected.profile.id, rejected.profile.id)
@@ -348,7 +349,6 @@ test(
           const candidate = await json(`${path}/connect`, 200, "POST", {
             allowPlaintext: true,
             password: "fixture-password",
-            rememberPassword: true,
           })
           assert.equal(candidate.state, "connected")
           const savedAgain = await json(path, 200)

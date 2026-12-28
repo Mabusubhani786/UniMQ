@@ -178,6 +178,9 @@ nextjs-portal {
     margin: 0;
     font-size: var(--text-sm);
   }
+  :where(button, [role="button"], [data-slot="button"]):not(:disabled, [aria-disabled="true"], [data-disabled]) {
+    cursor: pointer;
+  }
   :where(button, a[href], input, select, textarea, summary, [tabindex="0"]):focus-visible {
     outline: none;
   }
@@ -1615,6 +1618,7 @@ kbd {
 
 .workspace-dialog .dialog-heading p {
   margin-top: 2px;
+  font-size: 12px;
 }
 
 .workspace-dialog-icon {
@@ -2194,21 +2198,31 @@ kbd {
   gap: 12px;
 }
 
+.workspace-dialog .form-stack label,
+.workspace-onboarding .form-stack label,
 .connection-dialog-body.form-stack label {
   font-size: 12px;
+}
+
+@media (min-width: 768px) {
+  :is(.workspace-dialog, .workspace-onboarding, .connection-dialog-body, .connection-toolbar-actions)
+    :is(input[data-slot="input"]:not([type="file"]), [data-slot="input-group"]:has(> input)) {
+    height: 28px;
+  }
+
+  .connection-dialog-body [data-slot="input-group"] > input {
+    height: 100%;
+  }
+
+  .connection-dialog-body [data-slot="input-group"] [data-align="inline-end"] > button {
+    max-height: 26px;
+  }
 }
 
 .connection-fields[data-slot="field-group"] {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
-}
-
-.connection-dialog-body [data-slot="input"],
-.connection-dialog-body [data-slot="input-group"] {
-  min-height: 36px;
-  border-radius: 8px;
-  background: var(--background);
 }
 
 @media (max-width: 560px) {

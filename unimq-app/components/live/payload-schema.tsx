@@ -186,6 +186,7 @@ export function PayloadSchema({
                       <Input
                         id="inferred-schema-name"
                         name="name"
+                        placeholder="e.g. Device Telemetry"
                         maxLength={256}
                       />
                     </Field>

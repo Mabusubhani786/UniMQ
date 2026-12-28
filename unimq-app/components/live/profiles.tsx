@@ -117,7 +117,6 @@ async function fileBase64(value: FormDataEntryValue | null) {
 
 async function connectionCredentials(fields: FormData) {
   return {
-    password: fields.get("password") || undefined,
     cert: await fileText(fields.get("cert")),
     key: await fileText(fields.get("key")),
     pfx: await fileBase64(fields.get("pfx")),
@@ -139,19 +138,19 @@ function ClientCertificateFields() {
         <FieldGroup>
           <Field>
             <FieldLabel>
-              Client certificate{" "}
+              Client certificate (.pem or .crt){" "}
               <Input name="cert" type="file" accept=".pem,.crt" />
             </FieldLabel>
           </Field>
           <Field>
             <FieldLabel>
-              Private key{" "}
+              Private key (.pem or .key){" "}
               <Input name="key" type="file" accept=".pem,.key" />
             </FieldLabel>
           </Field>
           <Field>
             <FieldLabel>
-              Or a PKCS#12 bundle{" "}
+              Or a PKCS#12 bundle (.p12 or .pfx){" "}
               <Input name="pfx" type="file" accept=".p12,.pfx" />
             </FieldLabel>
           </Field>
@@ -160,6 +159,7 @@ function ClientCertificateFields() {
             <PasswordInput
               id={`${id}-passphrase`}
               name="passphrase"
+              placeholder="Enter the key or bundle passphrase"
               secretLabel="passphrase"
               autoComplete="off"
             />
@@ -185,11 +185,13 @@ function plaintextTarget({
 
 function BrokerCombobox<T extends string>({
   id,
+  placeholder,
   options,
   value,
   onChange,
 }: {
   id: string
+  placeholder: string
   options: T[]
   value: T
   onChange: (value: T) => void
@@ -202,7 +204,7 @@ function BrokerCombobox<T extends string>({
         if (option !== null) onChange(option)
       }}
     >
-      <ComboboxInput id={id} className="w-full min-w-0" />
+      <ComboboxInput id={id} placeholder={placeholder} className="w-full min-w-0" />
       <ComboboxContent>
         <ComboboxEmpty>No matching options</ComboboxEmpty>
         <ComboboxList>
@@ -339,7 +341,7 @@ function ConnectionDialog({
   )
 }
 
-type ConnectionPreset = { name: string; port: string; secure: boolean; host?: string }
+type ConnectionPreset = { name: string; port?: string; secure: boolean; host?: string }
 
 export function ProfileForm({
   profile,
@@ -378,8 +380,6 @@ export function ProfileForm({
     .replace(/^\[|\]$/g, "")
     .toLowerCase()
   const targetPort = Number(port ?? brokerTransports[transport].defaultPort)
-  const hasSavedPassword =
-    profile?.hasSavedPassword && transport === profile.transport
   const endpoint = plaintextTarget({
     transport,
     host: targetHost,
@@ -387,6 +387,7 @@ export function ProfileForm({
     websocketPath: websocket ? websocketPath || "/mqtt" : null,
     username: username || null,
   })
+  const hasSavedPassword = profile?.hasSavedPassword && plaintextTarget(profile) === endpoint
   const needsPlaintextApproval = !secure && approvedTarget !== endpoint
   const [result, submit, pending] = useActionState(
     async (_: string, fields: FormData) => {
@@ -438,7 +439,6 @@ export function ProfileForm({
           onSaved?.()
           const { href } = openProfileConnection(saved.id, {
             ...credentials,
-            password: password || undefined,
             allowPlaintext,
             revision: saved.revision,
           })
@@ -463,6 +463,7 @@ export function ProfileForm({
           <FieldLabel htmlFor="broker-name">Connection name</FieldLabel>
           <Input
             id="broker-name"
+            placeholder="e.g. Production Broker"
             value={name}
             onChange={(event) => setName(event.target.value)}
             required
@@ -474,6 +475,7 @@ export function ProfileForm({
             <FieldLabel htmlFor="broker-protocol">Transport</FieldLabel>
             <BrokerCombobox
               id="broker-protocol"
+              placeholder="Select a transport"
               options={["MQTT", "WS"]}
               value={websocket ? "WS" : "MQTT"}
               onChange={(option) => setWebsocket(option === "WS")}
@@ -483,6 +485,7 @@ export function ProfileForm({
             <FieldLabel htmlFor="broker-version">MQTT version</FieldLabel>
             <BrokerCombobox
               id="broker-version"
+              placeholder="Select an MQTT version"
               options={["3.1.1", "5.0"]}
               value={mqttVersion}
               onChange={setMqttVersion}
@@ -506,6 +509,7 @@ export function ProfileForm({
             <Input
               id="broker-port"
               type="number"
+              placeholder={String(brokerTransports[transport].defaultPort)}
               min={1}
               max={65535}
               required
@@ -530,7 +534,7 @@ export function ProfileForm({
             <FieldLabel htmlFor="broker-username">Username</FieldLabel>
             <Input
               id="broker-username"
-              placeholder="Enter your username"
+              placeholder="Enter broker username"
               value={username}
               onChange={(event) => setUsername(event.target.value)}
               autoComplete="off"
@@ -545,10 +549,15 @@ export function ProfileForm({
                 autoComplete="off"
                 value={password}
                 placeholder={
-                  hasSavedPassword ? "Saved password" : undefined
+                  hasSavedPassword ? "Saved password" : "Enter broker password"
                 }
                 onChange={(event) => setPassword(event.target.value)}
               />
+              <FieldDescription className="text-xs">
+                {hasSavedPassword
+                  ? "Leave blank to reuse the saved password."
+                  : "UniMQ saves this password in your system credential store."}
+              </FieldDescription>
             </Field>
           )}
         </FieldGroup>
@@ -649,7 +658,7 @@ export function NewProfile({
 }
 
 const connectionPresets: ConnectionPreset[] = [
-  { name: "Custom broker", port: "2003", secure: true },
+  { name: "Custom broker", secure: true },
   { name: "EMQX Cloud", port: "8883", secure: true },
   { name: "HiveMQ Edge", host: "localhost", port: "1883", secure: false },
 ]
@@ -690,7 +699,7 @@ export function WorkspaceConnections({
               type="search"
               aria-label="Search connections"
               placeholder="Search connections"
-              className="h-9 pl-9"
+              className="pl-9"
               value={search}
               onChange={(event) => setSearch(event.currentTarget.value)}
               disabled={!profiles.length}
@@ -752,7 +761,8 @@ export function WorkspaceConnections({
                     <Button variant="outline" className="h-auto min-h-14 flex-col items-start gap-1 px-3 py-2 text-left">
                       {preset.name}
                       <span className="font-mono text-xs text-muted-foreground">
-                        {preset.secure ? "TLS" : "MQTT"} {preset.port}
+                        {preset.secure ? "TLS" : "MQTT"}{" "}
+                        {preset.port ?? brokerTransports[preset.secure ? "tls" : "tcp"].defaultPort}
                       </span>
                     </Button>
                   } />
@@ -843,12 +853,12 @@ export function WorkspaceControls({
             value={name}
             onChange={(event) => setName(event.currentTarget.value)}
             placeholder="e.g. Production Telemetry"
-            className={firstWorkspace ? "h-11 rounded-lg bg-background pl-9" : "h-9 rounded-lg bg-background pl-9"}
+            className="pl-9"
           />
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground">{firstWorkspace ? "Suggestions" : "Quick presets"}</span>
-          {["Phizzle", "Staging Brokers", "Production IoT"].map((suggestion) => (
+          {["Staging Brokers", "Production IoT"].map((suggestion) => (
             <Button
               key={suggestion}
               type="button"
@@ -1276,7 +1286,7 @@ export function ImportProfile() {
   return (
     <GlassDialog
       title="Import broker profile"
-      description="Import a UniMQ profile backup as a new profile."
+      description="Choose a UniMQ JSON backup to create a new broker profile."
       trigger={<Button variant="outline">Import profile</Button>}
     >
       <form className="form-stack" action={submit}>

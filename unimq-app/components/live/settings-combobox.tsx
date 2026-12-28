@@ -15,6 +15,7 @@ type Option = { value: string; label: string }
 
 export function SettingsCombobox({
   label,
+  placeholder,
   options,
   value,
   onChange,
@@ -22,6 +23,7 @@ export function SettingsCombobox({
   name,
 }: {
   label: string
+  placeholder: string
   options: Option[]
   value: string | null
   onChange: (value: string) => void
@@ -46,7 +48,7 @@ export function SettingsCombobox({
         <ComboboxInput
           id={id}
           className="w-full min-w-0"
-          placeholder="Select an option"
+          placeholder={placeholder}
           disabled={disabled}
         />
         <ComboboxContent>

@@ -200,7 +200,7 @@ export const workbenchRoutes = routes
       z.strictObject({
         profile,
         credentials,
-        rememberPassword: z.boolean().optional(),
+        rememberPassword: z.boolean().default(true),
         workspaceId: id.optional(),
         target: z
           .strictObject({ id, revision: z.number().int().positive() })
@@ -295,7 +295,7 @@ export const workbenchRoutes = routes
     const { rememberPassword, revision: expectedRevision, ...auth } = await body(
       c,
       credentials.safeExtend({
-        rememberPassword: z.boolean().optional(),
+        rememberPassword: z.boolean().default(true),
         revision: z.number().int().positive().optional(),
       })
     )

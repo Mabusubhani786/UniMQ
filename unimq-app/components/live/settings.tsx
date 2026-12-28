@@ -260,6 +260,7 @@ export function WorkspaceSettings({
                     >
                       <SettingsCombobox
                         label="Workspace"
+                        placeholder="Select a workspace"
                         name="workspace"
                         options={initialWorkspaces.map(({ id, name }) => ({
                           value: id,
@@ -303,7 +304,7 @@ export function WorkspaceSettings({
                   >
                     <Label>
                       Name
-                      <Input name="name" required maxLength={256} />
+                      <Input name="name" placeholder="e.g. Production Telemetry" required maxLength={256} />
                     </Label>
                     <FieldSet>
                       <FieldLegend>Broker profiles</FieldLegend>
@@ -328,6 +329,7 @@ export function WorkspaceSettings({
               <FieldGroup className="gap-3">
                 <SettingsCombobox
                   label="Theme"
+                  placeholder="Select a theme"
                   options={themeOptions}
                   value={appearance.theme}
                   onChange={(theme) => updateAppearance({ theme })}
@@ -335,6 +337,7 @@ export function WorkspaceSettings({
                 />
                 <SettingsCombobox
                   label="Auto Expand"
+                  placeholder="Select an expansion limit"
                   options={autoExpandOptions.map((option) => ({
                     value: String(option),
                     label:
@@ -356,6 +359,7 @@ export function WorkspaceSettings({
                 />
                 <SettingsCombobox
                   label="Topic Order"
+                  placeholder="Select a sort order"
                   options={topicOrderOptions.map((value) => ({
                     value,
                     label: orderLabels[value],
@@ -383,6 +387,7 @@ export function WorkspaceSettings({
                 <SettingsCombobox
                   key={command}
                   label={label}
+                  placeholder="Select a shortcut"
                   name={command}
                   options={shortcutOptions}
                   value={shortcuts[command as keyof Shortcuts] ?? ""}
